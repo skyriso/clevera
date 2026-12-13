@@ -4740,7 +4740,7 @@
 
           <div class="mt-6 pt-5 border-t border-[rgba(255,220,215,0.1)] flex items-center justify-between text-xs text-[#B88F96]">
             <span>Private · Stored on device</span>
-            <button type="button" id="btn-blank-login" class="text-[#F0B6B8] underline underline-offset-2">Start blank</button>
+            <button type="button" id="btn-demo-login" class="text-[#F0B6B8] underline underline-offset-2">Try sample data</button>
           </div>
         </div>
       `;
@@ -7459,17 +7459,17 @@
           e.preventDefault();
           const name = document.getElementById('login-name').value.trim() || 'Me';
           const email = document.getElementById('login-email').value.trim();
-          state = generateSeedState(name, email, ui.loginGender, false);
+          state = generateSeedState(name, email, ui.loginGender, true);
           saveState();
           render();
         });
       }
-      const blankBtn = document.getElementById('btn-blank-login');
-      if (blankBtn) {
-        blankBtn.addEventListener('click', () => {
+      const demoBtn = document.getElementById('btn-demo-login');
+      if (demoBtn) {
+        demoBtn.addEventListener('click', () => {
           const name = (document.getElementById('login-name') || {}).value?.trim() || 'Me';
           const email = (document.getElementById('login-email') || {}).value?.trim() || '';
-          state = generateSeedState(name, email, ui.loginGender, true);
+          state = generateSeedState(name, email, ui.loginGender, false);
           saveState();
           render();
         });
