@@ -4842,19 +4842,45 @@
     // =========================================================================
     // 8. RENDERERS
     // =========================================================================
+    function isCurrentThemeLight() {
+      const t = THEMES.find(x => x.id === (state.user.theme || 'plum'));
+      return t ? t.mode === 'light' : false;
+    }
+
+    function toggleLightDarkMode() {
+      const curId = state.user.theme || 'plum';
+      const curObj = THEMES.find(x => x.id === curId) || THEMES[0];
+      if (curObj.mode === 'dark') {
+        ui.lastDarkTheme = curId;
+        state.user.theme = ui.lastLightTheme || 'linen';
+      } else {
+        ui.lastLightTheme = curId;
+        state.user.theme = ui.lastDarkTheme || 'plum';
+      }
+      ui.settingsThemeMode = isCurrentThemeLight() ? 'light' : 'dark';
+    }
+
+    function renderThemeToggleButton(compact) {
+      const isLight = isCurrentThemeLight();
+      const icon = isLight
+        ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>`
+        : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
+      if (compact) {
+        return `<button type="button" id="btn-quick-theme" class="w-9 h-9 rounded-xl flex items-center justify-center bg-[var(--bg-sec)] border border-[var(--border)] text-[var(--text-main)]" aria-label="Switch light or dark mode" title="${isLight ? 'Switch to Dark mode' : 'Switch to Light mode'}">${icon}</button>`;
+      }
+      return `<button type="button" id="btn-quick-theme" class="px-3 py-1.5 rounded-full flex items-center gap-1.5 text-xs font-medium bg-[var(--bg-sec)] border border-[var(--border)] text-[var(--text-main)]" aria-label="Switch light or dark mode">${icon}<span>${isLight ? 'Dark' : 'Light'}</span></button>`;
+    }
+
     function renderLoginScreen() {
       const isSignup = ui.authMode === 'signup';
       return `
-        <div class="flex-1 flex flex-col justify-center px-7 py-10 fade-in">
-          <div class="mb-7">
-            <div class="w-11 h-11 rounded-2xl flex items-center justify-center mb-5" style="background: rgba(246, 221, 217, 0.12); border: 1px solid rgba(246, 221, 217, 0.22);">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#F6DDD9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9"></circle>
-                <path d="M8 12.5l2.5 2.5L16 9.5"></path>
-              </svg>
+        <div class="flex-1 flex flex-col justify-center px-7 py-10 fade-in relative">
+          <div class="flex items-start justify-between gap-3 mb-7">
+            <div>
+              <h1 class="text-3xl font-semibold tracking-tight text-[#FDF5F4] mb-1.5">Clevera</h1>
+              <p class="text-sm text-[#C9A3A9]">Personal daily health log.</p>
             </div>
-            <h1 class="text-3xl font-semibold tracking-tight text-[#FDF5F4] mb-1.5">Clevera</h1>
-            <p class="text-sm text-[#C9A3A9]">Personal daily health log.</p>
+            ${renderThemeToggleButton(false)}
           </div>
 
           <div class="grid grid-cols-2 gap-1.5 bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.1)] rounded-xl p-1 mb-4">
@@ -4906,6 +4932,22 @@
             </button>
           </form>
 
+          <div class="flex items-center gap-3 my-4">
+            <div class="h-px flex-1 bg-[rgba(255,220,215,0.12)]"></div>
+            <span class="text-[11px] text-[#A67980]">or</span>
+            <div class="h-px flex-1 bg-[rgba(255,220,215,0.12)]"></div>
+          </div>
+
+          <button type="button" id="btn-google-login" ${ui.authLoading ? 'disabled' : ''} class="btn-secondary w-full py-3 text-sm flex items-center justify-center gap-2.5 ${ui.authLoading ? 'opacity-65' : ''}">
+            <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+              <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+              <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+              <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+              <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+
           <div class="mt-6 pt-5 border-t border-[rgba(255,220,215,0.1)] flex items-center justify-between text-xs text-[#B88F96]">
             <button type="button" id="btn-offline-login" class="hover:text-[#FDF5F4] underline underline-offset-2">Use on this device only</button>
             <button type="button" id="btn-demo-login" class="text-[#F0B6B8] underline underline-offset-2">Try sample data</button>
@@ -4931,12 +4973,15 @@
             <button id="date-next" class="w-6 h-6 rounded-full flex items-center justify-center text-[#DFC0C4] hover:bg-[rgba(255,255,255,0.08)] ${isToday ? 'opacity-35' : ''}" aria-label="Next day">›</button>
           </div>
 
-          <button id="btn-open-settings" class="w-9 h-9 rounded-xl flex items-center justify-center bg-[rgba(255,224,218,0.08)] border border-[rgba(255,224,218,0.12)] text-[#F6DDD9]" aria-label="Settings">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-            </svg>
-          </button>
+          <div class="flex items-center gap-1.5">
+            ${renderThemeToggleButton(true)}
+            <button id="btn-open-settings" class="w-9 h-9 rounded-xl flex items-center justify-center bg-[rgba(255,224,218,0.08)] border border-[rgba(255,224,218,0.12)] text-[#F6DDD9]" aria-label="Settings">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
+          </div>
         </header>
       `;
     }
@@ -7135,8 +7180,8 @@
                   <div class="flex items-center justify-between mb-2">
                     <label class="text-xs text-[#C9A3A9]">Appearance</label>
                     <div class="flex bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-0.5">
-                      <button type="button" data-theme-mode="dark" class="px-2.5 py-1 rounded-md text-[11px] font-medium ${curMode === 'dark' ? 'bg-[var(--btn-bg)] text-[var(--btn-text)]' : 'text-[var(--text-sub)]'}">Dark</button>
                       <button type="button" data-theme-mode="light" class="px-2.5 py-1 rounded-md text-[11px] font-medium ${curMode === 'light' ? 'bg-[var(--btn-bg)] text-[var(--btn-text)]' : 'text-[var(--text-sub)]'}">Light</button>
+                      <button type="button" data-theme-mode="dark" class="px-2.5 py-1 rounded-md text-[11px] font-medium ${curMode === 'dark' ? 'bg-[var(--btn-bg)] text-[var(--btn-text)]' : 'text-[var(--text-sub)]'}">Dark</button>
                     </div>
                   </div>
                   <div class="grid grid-cols-2 gap-1.5">
@@ -7642,10 +7687,27 @@
       if (code === 'auth/network-request-failed') {
         return 'Network error — check your internet connection or use offline mode below.';
       }
+      if (code === 'auth/popup-closed-by-user') {
+        return 'Google sign-in was cancelled.';
+      }
+      if (code === 'auth/unauthorized-domain') {
+        return 'This website domain needs to be added to Firebase → Authentication → Settings → Authorized domains.';
+      }
+      if (code === 'auth/operation-not-allowed') {
+        return 'Google sign-in is not enabled yet in Firebase → Authentication → Sign-in method.';
+      }
       return (err && err.message) ? err.message : 'Could not sign in. Please try again.';
     }
 
     function bindLoginEvents() {
+      const quickThemeLoginBtn = document.getElementById('btn-quick-theme');
+      if (quickThemeLoginBtn) {
+        quickThemeLoginBtn.onclick = () => {
+          toggleLightDarkMode();
+          saveStateLocalOnly();
+          render();
+        };
+      }
       document.querySelectorAll('[data-auth-mode]').forEach(btn => {
         btn.onclick = () => {
           ui.authMode = btn.dataset.authMode;
@@ -7725,6 +7787,42 @@
           }
         });
       }
+      const googleBtn = document.getElementById('btn-google-login');
+      if (googleBtn) {
+        googleBtn.addEventListener('click', async () => {
+          if (!initFirebase() || !fbAuth || typeof firebase === 'undefined' || !firebase.auth || !firebase.auth.GoogleAuthProvider) {
+            ui.authError = 'Could not connect to Google sign-in. Check your connection or use email/offline mode.';
+            render();
+            return;
+          }
+          ui.authLoading = true;
+          ui.authError = '';
+          ui.authNotice = '';
+          render();
+          try {
+            const provider = new firebase.auth.GoogleAuthProvider();
+            const cred = await fbAuth.signInWithPopup(provider);
+            if (cred && cred.user) {
+              await syncFromCloudForUser(cred.user, cred.user.displayName, ui.loginGender);
+            }
+          } catch (err) {
+            if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')) {
+              try {
+                const provider = new firebase.auth.GoogleAuthProvider();
+                await fbAuth.signInWithRedirect(provider);
+                return;
+              } catch (redirErr) {
+                ui.authError = friendlyAuthError(redirErr);
+              }
+            } else {
+              ui.authError = friendlyAuthError(err);
+            }
+          } finally {
+            ui.authLoading = false;
+            render();
+          }
+        });
+      }
       const offlineBtn = document.getElementById('btn-offline-login');
       if (offlineBtn) {
         offlineBtn.addEventListener('click', () => {
@@ -7752,6 +7850,14 @@
     }
 
     function bindMainEvents() {
+      const quickThemeBtn = document.getElementById('btn-quick-theme');
+      if (quickThemeBtn) {
+        quickThemeBtn.onclick = () => {
+          toggleLightDarkMode();
+          saveState();
+          render();
+        };
+      }
       const prevBtn = document.getElementById('date-prev');
       if (prevBtn) prevBtn.onclick = () => { ui.selectedDate = shiftDateKey(ui.selectedDate, -1); render(); };
       const datePickerOpenBtn = document.getElementById('date-picker-open');
