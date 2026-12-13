@@ -38,15 +38,29 @@
       --good: #8BC9A3;
     }
 
-    html, body {
+    :root {
+      --fs-scale: 1;
+    }
+
+    html {
+      font-size: 14.5px;
       margin: 0;
       padding: 0;
       background-color: var(--bg-outer);
       color: var(--text-main);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 14px;
       line-height: 1.45;
       -webkit-font-smoothing: antialiased;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-outer);
+      color: var(--text-main);
+      font-size: 1rem;
+      line-height: 1.45;
       transition: background-color 0.2s ease, color 0.2s ease;
     }
 
@@ -69,6 +83,10 @@
       flex-direction: column;
       box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
       transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    html[data-font-size="large"] .mobile-shell {
+      max-width: 468px;
     }
 
     @media (min-width: 500px) {
@@ -168,6 +186,16 @@
     .text-\[\#B88F96\], .text-\[\#AA8188\], .text-\[\#A67980\] { color: var(--text-muted) !important; }
     .text-\[\#F0B6B8\], .text-\[\#F6DDD9\] { color: var(--accent) !important; }
     .text-\[\#9BD1AE\] { color: var(--good) !important; }
+
+    /* Scale micro-labels proportionally with Small / Medium / Large text size */
+    .text-\[11px\] { font-size: calc(11px * var(--fs-scale, 1)) !important; }
+    .text-\[10px\] { font-size: calc(10px * var(--fs-scale, 1)) !important; }
+    .text-\[9px\] { font-size: calc(9px * var(--fs-scale, 1)) !important; }
+    html[data-font-size="large"] .grid-cols-5 .pill {
+      padding-left: 2px;
+      padding-right: 2px;
+      font-size: 0.7rem;
+    }
 
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -2403,6 +2431,7 @@
           sessionRestSec: 90,
           restPresets: [60, 90, 120],
           theme: 'plum',
+          fontSize: 'medium',
           birthControl: { enabled: false, type: 'pill', pillPackDays: 28, pillPackStartDate: todayKey, patchChangeWeekday: today.getDay(), patchCycleMode: '3on1off', patchStartDate: todayKey, ringInsertDate: todayKey, ringCycleMode: '3on1off', shotLastDate: todayKey, shotIntervalDays: 84 }
         },
         exercises: JSON.parse(JSON.stringify(DEFAULT_EXERCISES)),
@@ -2659,6 +2688,7 @@
       parsed.user.sessionRestSec = (Number.isFinite(rs) && rs >= 10 && rs <= 600) ? Math.round(rs) : 90;
       if (!Array.isArray(parsed.user.restPresets) || !parsed.user.restPresets.length) parsed.user.restPresets = [60, 90, 120];
       if (!parsed.user.theme) parsed.user.theme = 'plum';
+      if (!['small', 'medium', 'large'].includes(parsed.user.fontSize)) parsed.user.fontSize = 'medium';
 
       const pt = Number(parsed.user.proteinTargetG);
       parsed.user.proteinTargetG = (Number.isFinite(pt) && pt >= 30 && pt <= 400) ? Math.round(pt) : (parsed.user.gender === 'male' ? 110 : 75);
@@ -2699,6 +2729,7 @@
           sessionRestSec: 90,
           restPresets: [60, 90, 120],
           theme: 'plum',
+          fontSize: 'medium',
           birthControl: defBC
         },
         exercises: JSON.parse(JSON.stringify(DEFAULT_EXERCISES)),
@@ -8122,6 +8153,14 @@
                       </button>
                     `).join('')}
                   </div>
+                  <div class="flex items-center justify-between pt-2.5 mt-2.5 border-t border-[var(--border)]">
+                    <label class="text-xs text-[#C9A3A9]">Text Size</label>
+                    <div class="flex bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-0.5">
+                      ${['small', 'medium', 'large'].map(sz => `
+                        <button type="button" data-set-font-size="${sz}" class="px-2.5 py-1 rounded-md text-[11px] font-medium ${(state.user.fontSize || 'medium') === sz ? 'bg-[var(--btn-bg)] text-[var(--btn-text)]' : 'text-[var(--text-sub)]'}">${FONT_SIZES[sz].label}</button>
+                      `).join('')}
+                    </div>
+                  </div>
                 </div>
 
                 <form id="settings-form" class="space-y-3.5">
@@ -8570,6 +8609,24 @@
       { id: 'oat',      mode: 'light', name: 'Warm Sand',      swatch: '#E9DFD1', vars: { '--bg-outer':'#E7DFD3', '--bg-shell':'#F3EEE6', '--bg-card':'#FCF9F4', '--bg-subtle':'#EFE8DC', '--bg-modal':'#FCF9F4', '--bg-nav':'rgba(243,238,230,0.96)', '--bg-input':'#FFFFFF', '--bg-pill':'rgba(92,69,48,0.08)', '--bg-sec':'rgba(92,69,48,0.08)', '--border':'rgba(92,69,48,0.15)', '--text-main':'#281E14', '--text-sub':'#574331', '--text-muted':'#7D6550', '--accent':'#6B4B2F', '--btn-bg':'#5C4530', '--btn-text':'#FCF9F4', '--good':'#21784A' } }
     ];
 
+    const FONT_SIZES = {
+      small:  { label: 'Small',  rootPx: '13px',   scale: '0.9' },
+      medium: { label: 'Medium', rootPx: '14.5px', scale: '1' },
+      large:  { label: 'Large',  rootPx: '16.5px', scale: '1.12' }
+    };
+
+    function applyFontSize(size) {
+      const key = FONT_SIZES[size] ? size : 'medium';
+      const cfg = FONT_SIZES[key];
+      if (typeof document !== 'undefined' && document.documentElement) {
+        if (document.documentElement.dataset) document.documentElement.dataset.fontSize = key;
+        if (document.documentElement.style) {
+          document.documentElement.style.fontSize = cfg.rootPx;
+          document.documentElement.style.setProperty('--fs-scale', cfg.scale);
+        }
+      }
+    }
+
     function applyTheme(themeId) {
       const theme = THEMES.find(t => t.id === themeId) || THEMES[0];
       if (typeof document !== 'undefined' && document.documentElement && document.documentElement.style) {
@@ -8584,6 +8641,7 @@
     // =========================================================================
     function render() {
       applyTheme(state.user.theme || 'plum');
+      applyFontSize(state.user.fontSize || 'medium');
       const root = document.getElementById('app');
       if (!state.user.loggedIn) {
         root.innerHTML = renderLoginScreen();
@@ -9975,6 +10033,15 @@
           state.user.theme = btn.dataset.setTheme;
           const tObj = THEMES.find(t => t.id === state.user.theme);
           if (tObj) ui.settingsThemeMode = tObj.mode;
+          saveState();
+          render();
+        };
+      });
+      document.querySelectorAll('[data-set-font-size]').forEach(btn => {
+        btn.onclick = () => {
+          const sz = btn.dataset.setFontSize;
+          if (!FONT_SIZES[sz]) return;
+          state.user.fontSize = sz;
           saveState();
           render();
         };
