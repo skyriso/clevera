@@ -7,6 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Clevera — Daily Health</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2338040E'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='system-ui,sans-serif' font-size='32' font-weight='700' fill='%23F6DDD9'%3EC%3C/text%3E%3C/svg%3E" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
@@ -73,7 +74,9 @@
     @media (min-width: 500px) {
       .app-viewport { padding: 18px 12px; }
       .mobile-shell {
-        min-height: calc(100vh - 36px);
+        min-height: 0;
+        height: calc(100vh - 36px);
+        max-height: calc(100vh - 36px);
         border-radius: 28px;
         border: 1px solid var(--border);
         overflow: hidden;
@@ -2312,14 +2315,31 @@
     }
 
     function parseDateKey(key) {
-      const [y, m, d] = key.split('-').map(Number);
+      const [y, m, d] = String(key).split('-').map(Number);
       return new Date(y, m - 1, d);
     }
 
+    function isValidDateKey(key) {
+      if (typeof key !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
+      const [y, m, d] = key.split('-').map(Number);
+      if (y < 1900 || y > 2200 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === m && dt.getUTCDate() === d;
+    }
+
+    function diffCalendarDays(laterKey, earlierKey) {
+      const [y2, m2, d2] = String(laterKey).split('-').map(Number);
+      const [y1, m1, d1] = String(earlierKey).split('-').map(Number);
+      return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+    }
+
     function shiftDateKey(key, deltaDays) {
-      const dt = parseDateKey(key);
-      dt.setDate(dt.getDate() + deltaDays);
-      return formatDateKey(dt);
+      const [y, m, d] = String(key).split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+      const ny = dt.getUTCFullYear();
+      const nm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+      const nd = String(dt.getUTCDate()).padStart(2, '0');
+      return `${ny}-${nm}-${nd}`;
     }
 
     function formatPrettyDate(key) {
@@ -2333,17 +2353,20 @@
     function calcRecipeTotals(ingredients) {
       let kcal = 0, p = 0, c = 0, f = 0;
       (ingredients || []).forEach(ing => {
-        const factor = ing.unit === 'pc' ? (ing.amount || 1) : ((ing.amount || 0) / 100);
+        if (!ing) return;
+        const hasAmt = ing.amount !== undefined && ing.amount !== null && ing.amount !== '' && !isNaN(Number(ing.amount));
+        const cleanAmt = hasAmt ? Math.max(0, Number(ing.amount)) : (ing.unit === 'pc' ? 1 : 0);
+        const factor = ing.unit === 'pc' ? cleanAmt : (cleanAmt / 100);
         if (ing.unit === 'pc') {
-          kcal += (ing.kcalPerUnit || ing.kcalPer100 || 0) * factor;
-          p += (ing.pPerUnit || ing.pPer100 || 0) * factor;
-          c += (ing.cPerUnit || ing.cPer100 || 0) * factor;
-          f += (ing.fPerUnit || ing.fPer100 || 0) * factor;
+          kcal += Math.max(0, Number(ing.kcalPerUnit ?? ing.kcalPer100 ?? 0) || 0) * factor;
+          p += Math.max(0, Number(ing.pPerUnit ?? ing.pPer100 ?? 0) || 0) * factor;
+          c += Math.max(0, Number(ing.cPerUnit ?? ing.cPer100 ?? 0) || 0) * factor;
+          f += Math.max(0, Number(ing.fPerUnit ?? ing.fPer100 ?? 0) || 0) * factor;
         } else {
-          kcal += (ing.kcalPer100 || 0) * factor;
-          p += (ing.pPer100 || 0) * factor;
-          c += (ing.cPer100 || 0) * factor;
-          f += (ing.fPer100 || 0) * factor;
+          kcal += Math.max(0, Number(ing.kcalPer100) || 0) * factor;
+          p += Math.max(0, Number(ing.pPer100) || 0) * factor;
+          c += Math.max(0, Number(ing.cPer100) || 0) * factor;
+          f += Math.max(0, Number(ing.fPer100) || 0) * factor;
         }
       });
       return { kcal: Math.round(kcal), p: Number(p.toFixed(1)), c: Number(c.toFixed(1)), f: Number(f.toFixed(1)) };
@@ -2356,6 +2379,7 @@
       const base = {
         user: {
           loggedIn: true,
+          isDemo: !blankSlate,
           name: name || 'Me',
           email: email || '',
           gender: isFemale ? 'female' : 'male',
@@ -2366,6 +2390,9 @@
           showDietTab: true,
           showGymTab: true,
           showSupplements: false,
+          showSteps: false,
+          stepGoal: 10000,
+          defaultGymSubTab: 'session',
           heightCm: blankSlate ? null : (isFemale ? 162 : 174),
           heightPromptDone: false,
           defaultCalorieLimit: isFemale ? 1200 : 1800,
@@ -2499,27 +2526,146 @@
       };
     }
 
+    function sanitizeDayRecord(d) {
+      if (!d || typeof d !== 'object' || Array.isArray(d)) d = {};
+      const wNum = (d.weightKg !== null && d.weightKg !== undefined && d.weightKg !== '') ? Number(d.weightKg) : NaN;
+      const weightKg = (Number.isFinite(wNum) && wNum >= 20 && wNum <= 300) ? Number(wNum.toFixed(1)) : null;
+
+      const limNum = (d.calorieLimit !== null && d.calorieLimit !== undefined && d.calorieLimit !== '') ? Number(d.calorieLimit) : NaN;
+      const calorieLimit = Number.isFinite(limNum) ? Math.max(800, Math.min(10000, Math.round(limNum))) : null;
+
+      const watNum = Number(d.waterMl);
+      const waterMl = Number.isFinite(watNum) ? Math.max(0, Math.min(15000, Math.round(watNum))) : 0;
+
+      const stNum = (d.steps !== null && d.steps !== undefined && d.steps !== '') ? Number(d.steps) : NaN;
+      const steps = (Number.isFinite(stNum) && stNum >= 0) ? Math.min(200000, Math.round(stNum)) : null;
+
+      const shNum = (d.sleepHours !== null && d.sleepHours !== undefined && d.sleepHours !== '') ? Number(d.sleepHours) : NaN;
+      const sleepHours = Number.isFinite(shNum) ? Math.max(0, Math.min(24, Number(shNum.toFixed(2)))) : null;
+
+      const sqNum = (d.sleepQuality !== null && d.sleepQuality !== undefined && d.sleepQuality !== '') ? Number(d.sleepQuality) : NaN;
+      const sleepQuality = (Number.isFinite(sqNum) && sqNum >= 1 && sqNum <= 5) ? Math.round(sqNum) : null;
+
+      const seenMealIds = new Set();
+      const meals = Array.isArray(d.meals) ? d.meals.filter(m => m && typeof m === 'object').map((m, idx) => {
+        let id = String(m.id || ('m_rep_' + idx));
+        if (seenMealIds.has(id)) id = id + '_' + idx;
+        seenMealIds.add(id);
+        const mult = (Number.isFinite(Number(m.multiplier)) && Number(m.multiplier) >= 0.25) ? Number(m.multiplier) : 1;
+        const kcal = Math.max(0, Math.min(25000, Math.round(Number(m.kcal) || 0)));
+        const p = Math.max(0, Math.min(2500, Number((Number(m.p) || 0).toFixed(1))));
+        const c = Math.max(0, Math.min(2500, Number((Number(m.c) || 0).toFixed(1))));
+        const f = Math.max(0, Math.min(2500, Number((Number(m.f) || 0).toFixed(1))));
+        return {
+          ...m,
+          id,
+          name: String(m.name || 'Food Item'),
+          meta: String(m.meta || ''),
+          multiplier: mult,
+          baseKcal: Number.isFinite(Number(m.baseKcal)) ? Math.max(0, Math.round(Number(m.baseKcal))) : Math.round(kcal / mult),
+          baseP: Number.isFinite(Number(m.baseP)) ? Math.max(0, Number(Number(m.baseP).toFixed(1))) : Number((p / mult).toFixed(1)),
+          baseC: Number.isFinite(Number(m.baseC)) ? Math.max(0, Number(Number(m.baseC).toFixed(1))) : Number((c / mult).toFixed(1)),
+          baseF: Number.isFinite(Number(m.baseF)) ? Math.max(0, Number(Number(m.baseF).toFixed(1))) : Number((f / mult).toFixed(1)),
+          kcal, p, c, f
+        };
+      }) : [];
+
+      const seenSetIds = new Set();
+      const workoutSets = Array.isArray(d.workoutSets) ? d.workoutSets.filter(s => s && typeof s === 'object').map((s, idx) => {
+        let id = String(s.id || ('ws_rep_' + idx));
+        if (seenSetIds.has(id)) id = id + '_' + idx;
+        seenSetIds.add(id);
+        return {
+          ...s,
+          id,
+          weightKg: Number.isFinite(Number(s.weightKg)) ? Math.max(0, Math.min(1000, Number(s.weightKg))) : 0,
+          reps: Number.isFinite(Number(s.reps)) ? Math.max(0, Math.min(2000, Math.round(Number(s.reps)))) : 0,
+          durationMin: s.durationMin != null && Number.isFinite(Number(s.durationMin)) ? Math.max(0, Math.min(1440, Number(s.durationMin))) : s.durationMin,
+          durationSec: s.durationSec != null && Number.isFinite(Number(s.durationSec)) ? Math.max(0, Math.min(59, Math.round(Number(s.durationSec)))) : (s.durationSec || 0),
+          distanceKm: s.distanceKm != null && Number.isFinite(Number(s.distanceKm)) ? Math.max(0, Math.min(500, Number(s.distanceKm))) : (s.distanceKm || 0)
+        };
+      }) : [];
+
+      const validFlows = ['none', 'spotting', 'light', 'medium', 'heavy'];
+      const periodFlow = validFlows.includes(d.periodFlow) ? d.periodFlow : 'none';
+      const symptoms = Array.isArray(d.symptoms) ? Array.from(new Set(d.symptoms.filter(x => typeof x === 'string' && x.trim()))) : [];
+      const supplementsTaken = Array.isArray(d.supplementsTaken) ? Array.from(new Set(d.supplementsTaken.filter(x => typeof x === 'string' && x.trim()))) : [];
+
+      return {
+        ...d,
+        weightKg,
+        calorieLimit,
+        waterMl,
+        mood: typeof d.mood === 'string' ? d.mood : null,
+        moodNote: typeof d.moodNote === 'string' ? d.moodNote : '',
+        periodFlow,
+        symptoms,
+        bcChecked: Boolean(d.bcChecked),
+        supplementsTaken,
+        steps,
+        sleepHours,
+        sleepQuality,
+        meals,
+        workoutSets
+      };
+    }
+
     function normalizeState(parsed) {
       const defBC = defaultBirthControlConfig();
-      if (!parsed || !parsed.user) return null;
-      if (!parsed.recipes) parsed.recipes = JSON.parse(JSON.stringify(DEFAULT_RECIPES));
-      if (!parsed.user.gender) parsed.user.gender = 'female';
-      if (parsed.user.birthday === undefined) parsed.user.birthday = null;
-      if (parsed.user.ageYears === undefined) parsed.user.ageYears = null;
+      if (!parsed || typeof parsed !== 'object' || !parsed.user || typeof parsed.user !== 'object') return null;
+      if (!Array.isArray(parsed.recipes)) parsed.recipes = JSON.parse(JSON.stringify(DEFAULT_RECIPES));
+      parsed.user.gender = parsed.user.gender === 'male' ? 'male' : 'female';
+      if (parsed.user.birthday === undefined || (parsed.user.birthday !== null && !isValidDateKey(parsed.user.birthday))) parsed.user.birthday = null;
+      if (parsed.user.ageYears === undefined || parsed.user.ageYears === null || !Number.isFinite(Number(parsed.user.ageYears))) {
+        parsed.user.ageYears = null;
+      } else {
+        const ay = Math.round(Number(parsed.user.ageYears));
+        parsed.user.ageYears = (ay >= 10 && ay <= 115) ? ay : null;
+      }
+      if (parsed.user.heightCm != null) {
+        const hc = Number(parsed.user.heightCm);
+        parsed.user.heightCm = (Number.isFinite(hc) && hc >= 110 && hc <= 230) ? Math.round(hc) : null;
+      } else {
+        parsed.user.heightCm = null;
+      }
       if (!parsed.user.cycleViewMode) parsed.user.cycleViewMode = 'auto';
       if (parsed.user.showCycleSection === undefined) parsed.user.showCycleSection = true;
       if (parsed.user.showDietTab === undefined) parsed.user.showDietTab = true;
       if (parsed.user.showGymTab === undefined) parsed.user.showGymTab = true;
       if (parsed.user.showSupplements === undefined) parsed.user.showSupplements = false;
-      if (!parsed.supplements) parsed.supplements = [];
-      if (!parsed.exercises || !parsed.exercises.length) parsed.exercises = JSON.parse(JSON.stringify(DEFAULT_EXERCISES));
-      if (!parsed.splits || !parsed.splits.length) parsed.splits = JSON.parse(JSON.stringify(DEFAULT_SPLITS));
-      if (!parsed.days) parsed.days = {};
-      if (!parsed.user.sessionRestSec) parsed.user.sessionRestSec = 90;
-      if (!parsed.user.restPresets || !parsed.user.restPresets.length) parsed.user.restPresets = [60, 90, 120];
+      if (parsed.user.showSteps === undefined) parsed.user.showSteps = false;
+      const sg = Number(parsed.user.stepGoal);
+      parsed.user.stepGoal = (Number.isFinite(sg) && sg >= 1000 && sg <= 100000) ? Math.round(sg) : 10000;
+      if (!parsed.user.defaultGymSubTab) parsed.user.defaultGymSubTab = 'session';
+      if (!Array.isArray(parsed.supplements)) parsed.supplements = [];
+      if (!Array.isArray(parsed.exercises) || !parsed.exercises.length) parsed.exercises = JSON.parse(JSON.stringify(DEFAULT_EXERCISES));
+      if (!Array.isArray(parsed.splits) || !parsed.splits.length) parsed.splits = JSON.parse(JSON.stringify(DEFAULT_SPLITS));
+
+      const cleanDays = {};
+      if (parsed.days && typeof parsed.days === 'object' && !Array.isArray(parsed.days)) {
+        for (const [k, v] of Object.entries(parsed.days)) {
+          if (isValidDateKey(k)) {
+            cleanDays[k] = sanitizeDayRecord(v);
+          }
+        }
+      }
+      parsed.days = cleanDays;
+
+      const minCalFloor = parsed.user.gender === 'male' ? 1500 : 1200;
+      const dcl = Number(parsed.user.defaultCalorieLimit);
+      parsed.user.defaultCalorieLimit = (Number.isFinite(dcl) && dcl >= minCalFloor && dcl <= 10000) ? Math.round(dcl) : (parsed.user.gender === 'male' ? 1800 : 1200);
+
+      const rs = Number(parsed.user.sessionRestSec);
+      parsed.user.sessionRestSec = (Number.isFinite(rs) && rs >= 10 && rs <= 600) ? Math.round(rs) : 90;
+      if (!Array.isArray(parsed.user.restPresets) || !parsed.user.restPresets.length) parsed.user.restPresets = [60, 90, 120];
       if (!parsed.user.theme) parsed.user.theme = 'plum';
-      if (!parsed.user.proteinTargetG) parsed.user.proteinTargetG = parsed.user.gender === 'male' ? 110 : 75;
-      if (!parsed.user.waterGoalMl) parsed.user.waterGoalMl = 2000;
+
+      const pt = Number(parsed.user.proteinTargetG);
+      parsed.user.proteinTargetG = (Number.isFinite(pt) && pt >= 30 && pt <= 400) ? Math.round(pt) : (parsed.user.gender === 'male' ? 110 : 75);
+
+      const wg = Number(parsed.user.waterGoalMl);
+      parsed.user.waterGoalMl = (Number.isFinite(wg) && wg >= 500 && wg <= 10000) ? Math.round(wg) : 2000;
+
       parsed.user.birthControl = { ...defBC, ...(parsed.user.birthControl || {}) };
       return parsed;
     }
@@ -2541,6 +2687,9 @@
           showDietTab: true,
           showGymTab: true,
           showSupplements: false,
+          showSteps: false,
+          stepGoal: 10000,
+          defaultGymSubTab: 'session',
           heightCm: null,
           heightPromptDone: false,
           defaultCalorieLimit: 1200,
@@ -2644,7 +2793,7 @@
       try {
         const snap = await ref.get();
         const cloudData = snap.exists ? normalizeState(snap.data()) : null;
-        const hasLocalLogs = state && state.user && state.user.loggedIn && Object.keys(state.days || {}).length > 0 && (!state.user.uid || state.user.uid === fbUser.uid);
+        const hasLocalLogs = Boolean(state && state.user && state.user.loggedIn && !state.user.isDemo && Object.keys(state.days || {}).length > 0 && (!state.user.uid || state.user.uid === fbUser.uid));
 
         if (cloudData) {
           const cloudUpdated = Number(cloudData.updatedAt || 0);
@@ -2730,7 +2879,8 @@
       const age = (ageYears && ageYears >= 12 && ageYears <= 110) ? Number(ageYears) : 28;
       const bmr = 10 * w + 6.25 * h - 5 * age + (isMale ? 5 : -161);
       const tdee = Math.round((bmr * 1.375) / 50) * 50;
-      const minFloor = isMale ? 1400 : 1200;
+      // Clinical unsupervised adult intake floors (NIH / Academy of Nutrition & Dietetics): 1200 kcal female, 1500 kcal male
+      const minFloor = isMale ? 1500 : 1200;
       const deficit = Math.max(minFloor, Math.round((tdee - 350) / 50) * 50);
       const maintenance = Math.max(minFloor, tdee);
       const gain = Math.round((tdee + 300) / 50) * 50;
@@ -2778,6 +2928,7 @@
           symptoms: [],
           bcChecked: false,
           supplementsTaken: [],
+          steps: null,
           sleepHours: null,
           sleepQuality: null,
           meals: [],
@@ -2787,6 +2938,7 @@
       if (state.days[dateKey].waterMl == null) state.days[dateKey].waterMl = 0;
       if (state.days[dateKey].bcChecked == null) state.days[dateKey].bcChecked = false;
       if (!Array.isArray(state.days[dateKey].supplementsTaken)) state.days[dateKey].supplementsTaken = [];
+      if (state.days[dateKey].steps === undefined) state.days[dateKey].steps = null;
       return state.days[dateKey];
     }
 
@@ -2800,6 +2952,52 @@
 
     function isSupplementsEnabled() {
       return state.user.showSupplements === true;
+    }
+
+    function isStepsEnabled() {
+      return state.user.showSteps === true;
+    }
+
+    function copyMealsFromYesterday(dateKey) {
+      const yKey = shiftDateKey(dateKey, -1);
+      const yDay = state.days[yKey];
+      if (!yDay || !Array.isArray(yDay.meals) || yDay.meals.length === 0) return 0;
+      const day = ensureDay(dateKey);
+      const now = Date.now();
+      yDay.meals.forEach((m, idx) => {
+        day.meals.push({
+          ...JSON.parse(JSON.stringify(m)),
+          id: 'm_copy_' + now + '_' + idx + '_' + Math.random().toString(36).slice(2, 5)
+        });
+      });
+      return yDay.meals.length;
+    }
+
+    function getDistanceSummary(daysCount = 7) {
+      const keys = [];
+      for (let i = daysCount - 1; i >= 0; i--) keys.push(shiftDateKey(ui.selectedDate, -i));
+      let totalKm = 0;
+      let totalSec = 0;
+      let sessions = 0;
+      for (const dk of keys) {
+        const sets = (state.days[dk] && state.days[dk].workoutSets) || [];
+        for (const s of sets) {
+          if (s.distanceKm && Number(s.distanceKm) > 0) {
+            totalKm += Number(s.distanceKm);
+            totalSec += (Number(s.durationMin || 0) * 60) + Number(s.durationSec || 0);
+            sessions++;
+          }
+        }
+      }
+      totalKm = Number(totalKm.toFixed(2));
+      let avgPaceLabel = '';
+      if (totalKm > 0 && totalSec > 0) {
+        const paceSec = Math.round(totalSec / totalKm);
+        const pm = Math.floor(paceSec / 60);
+        const ps = paceSec % 60;
+        avgPaceLabel = `${pm}:${String(ps).padStart(2, '0')} /km`;
+      }
+      return { totalKm, sessions, avgPaceLabel };
     }
 
     function getEnabledTabs() {
@@ -2924,14 +3122,17 @@
       const heightFactor = Math.max(0.85, Math.min(1.25, 0.85 + ((heightCm - 145) / 100) * 0.55)) * sexAdj * ageFactor;
 
       if (setItem.isCardio || ex.isCardio) {
-        const mins = Math.max(0.5, (Number(setItem.durationMin) || 0) + (Number(setItem.durationSec) || 0) / 60 || 15);
         const diffObj = DIFFICULTIES.find(d => d.id === setItem.difficulty);
         const mult = diffObj ? diffObj.mult : 1.0;
         // For running with distanceKm, energy cost is ~1.03 kcal/kg/km (adjusted for height/sex)
         if (setItem.distanceKm && setItem.distanceKm > 0 && (setItem.exerciseId === 'act-running' || String(setItem.name || '').toLowerCase().includes('run'))) {
           return Math.max(10, Math.round(weightKg * setItem.distanceKm * 1.03 * sexAdj * (0.95 + (heightCm - 160) * 0.002)));
         }
-        return Math.max(5, Math.round((met * mult * 3.5 * weightKg / 200) * mins * heightFactor));
+        const hasExplicitDur = setItem.durationMin != null || setItem.durationSec != null;
+        const rawMins = (Number(setItem.durationMin) || 0) + (Number(setItem.durationSec) || 0) / 60;
+        if (hasExplicitDur && rawMins <= 0 && !(setItem.distanceKm > 0)) return 0;
+        const mins = Math.max(0.25, hasExplicitDur ? rawMins : 15);
+        return Math.max(2, Math.round((met * mult * 3.5 * weightKg / 200) * mins * heightFactor));
       }
 
       const reps = Math.max(1, Number(setItem.reps) || 10);
@@ -2963,11 +3164,11 @@
     function formatExerciseShorthand(sets, isCardio, perSide) {
       if (!sets || sets.length === 0) return '';
       if (isCardio) {
-        const totalSec = sets.reduce((a, s) => a + ((s.durationMin || 0) * 60) + (s.durationSec || 0), 0);
+        const totalSec = Math.round(sets.reduce((a, s) => a + ((Number(s.durationMin) || 0) * 60) + (Number(s.durationSec) || 0), 0));
         const mins = Math.floor(totalSec / 60);
         const secs = totalSec % 60;
         const timeStr = secs > 0 ? `${mins}:${String(secs).padStart(2, '0')}` : `${mins} min`;
-        const totalKm = sets.reduce((a, s) => a + (s.distanceKm || 0), 0);
+        const totalKm = sets.reduce((a, s) => a + (Number(s.distanceKm) || 0), 0);
         if (totalKm > 0) return `${Number(totalKm.toFixed(2))} km · ${timeStr}`;
         return timeStr;
       }
@@ -3018,13 +3219,14 @@
     }
 
     function getDayCalorieStats(dateKey) {
-      const day = ensureDay(dateKey);
-      const consumed = (day.meals || []).reduce((acc, m) => acc + (m.kcal || 0), 0);
-      const protein = Math.round((day.meals || []).reduce((acc, m) => acc + (m.p || 0), 0));
-      const carbs = Math.round((day.meals || []).reduce((acc, m) => acc + (m.c || 0), 0));
-      const fat = Math.round((day.meals || []).reduce((acc, m) => acc + (m.f || 0), 0));
+      const day = state.days[dateKey] || {};
+      const meals = Array.isArray(day.meals) ? day.meals : [];
+      const consumed = Math.round(meals.reduce((acc, m) => acc + Math.max(0, Number(m.kcal) || 0), 0));
+      const protein = Math.round(meals.reduce((acc, m) => acc + Math.max(0, Number(m.p) || 0), 0));
+      const carbs = Math.round(meals.reduce((acc, m) => acc + Math.max(0, Number(m.c) || 0), 0));
+      const fat = Math.round(meals.reduce((acc, m) => acc + Math.max(0, Number(m.f) || 0), 0));
       const workoutBurn = getWorkoutSummary(dateKey).totalKcal;
-      const baseLimit = day.calorieLimit != null ? day.calorieLimit : state.user.defaultCalorieLimit;
+      const baseLimit = day.calorieLimit != null ? Math.round(Number(day.calorieLimit)) : Math.round(Number(state.user.defaultCalorieLimit) || 1200);
       const effectiveLimit = state.user.autoAddWorkoutBurn ? baseLimit + workoutBurn : baseLimit;
       const remaining = effectiveLimit - consumed;
       return { consumed, protein, carbs, fat, workoutBurn, baseLimit, effectiveLimit, remaining };
@@ -3037,7 +3239,7 @@
       selectedDate: formatDateKey(new Date()),
       activeTab: 'today',
       dietSubTab: 'log', // log | recipes
-      gymSubTab: 'session', // session | progress
+      gymSubTab: (state.user && state.user.defaultGymSubTab) || 'session', // session | outside | progress
       insightsRange: 'weekly',
       insightsSubTab: 'overview', // overview | calendar
       calendarMonth: formatDateKey(new Date()).slice(0, 7),
@@ -4053,7 +4255,13 @@
       return null;
     }
 
+    let _lastSingleSetLogAt = 0;
     function logWorkoutSets(count = 1) {
+      if (count === 1) {
+        const now = Date.now();
+        if (now - _lastSingleSetLogAt < 350) return;
+        _lastSingleSetLogAt = now;
+      }
       const ex = state.exercises.find(e => e.id === ui.selectedExerciseId);
       if (!ex) return;
       const day = ensureDay(ui.selectedDate);
@@ -4236,7 +4444,7 @@
 
       const sortedKeys = Object.keys(state.days || {}).sort();
       for (const dk of sortedKeys) {
-        if (dk === dateKey) continue;
+        if (dk >= dateKey) continue;
         const sets = (state.days[dk] && state.days[dk].workoutSets) || [];
         const order = [];
         for (const s of sets) {
@@ -4305,7 +4513,7 @@
     function getBirthControlStatus(dateKey) {
       const bc = { ...defaultBirthControlConfig(), ...(state.user.birthControl || {}) };
       const cView = getEffectiveCycleView();
-      const day = ensureDay(dateKey);
+      const day = state.days[dateKey] || {};
       const checked = Boolean(day.bcChecked);
       const enabled = Boolean(bc.enabled || cView.mode === 'period_bc');
       if (!enabled || state.user.gender === 'male' || state.user.showCycleSection === false) {
@@ -4320,7 +4528,7 @@
       if (bc.type === 'pill') {
         const packStart = bc.pillPackStartDate || dateKey;
         const packModeDays = Number(bc.pillPackDays) === 21 ? 21 : 28;
-        const diffDays = Math.floor((dt - parseDateKey(packStart)) / 86400000);
+        const diffDays = diffCalendarDays(dateKey, packStart);
         const packDay = (((diffDays % 28) + 28) % 28) + 1; // 1..28 across 4 weeks
         const weekIndex = Math.floor((packDay - 1) / 7); // 0..3
         const cycleStartKey = shiftDateKey(dateKey, -(packDay - 1));
@@ -4407,7 +4615,7 @@
         let weekIdx = 0;
         let isHormoneFreeWeek = false;
         if (bc.patchCycleMode !== 'continuous' && bc.patchStartDate) {
-          const diffDays = Math.floor((dt - parseDateKey(bc.patchStartDate)) / 86400000);
+          const diffDays = diffCalendarDays(dateKey, bc.patchStartDate);
           weekIdx = ((Math.floor(diffDays / 7) % 4) + 4) % 4; // 0,1,2 = Patch Wk 1-3, 3 = Patch-Free Wk 4
           if (weekIdx === 3) {
             isHormoneFreeWeek = true;
@@ -4450,7 +4658,7 @@
       // 3. VAGINAL RING (Monthly — 21 days in / 7 days out or Continuous)
       if (bc.type === 'ring') {
         const insDate = bc.ringInsertDate || dateKey;
-        const diffDays = Math.floor((dt - parseDateKey(insDate)) / 86400000);
+        const diffDays = diffCalendarDays(dateKey, insDate);
         const ringDay = (((diffDays % 28) + 28) % 28) + 1; // 1..28
         const isContinuous = bc.ringCycleMode === 'continuous';
         const isHormoneFreeWeek = !isContinuous && ringDay >= 22;
@@ -4497,7 +4705,7 @@
       // 4. INJECTABLE / SHOT (Every 12 weeks / 84 days)
       const lastShot = bc.shotLastDate || dateKey;
       const interval = Number(bc.shotIntervalDays) || 84;
-      const daysSinceShot = Math.floor((dt - parseDateKey(lastShot)) / 86400000);
+      const daysSinceShot = diffCalendarDays(dateKey, lastShot);
       const daysLeft = interval - daysSinceShot;
       const nextShotDate = shiftDateKey(lastShot, interval);
       const nextPretty = parseDateKey(nextShotDate).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' });
@@ -4521,21 +4729,18 @@
       };
     }
 
-    function getCycleStatus(dateKey) {
-      const view = getEffectiveCycleView();
-      const bc = getBirthControlStatus(dateKey);
-      const keys = Object.keys(state.days).sort();
+    function reconstructCycleEpisodes(maxDateKey) {
+      const keys = Object.keys(state.days || {}).filter(k => isValidDateKey(k) && k <= maxDateKey).sort();
       const cycles = []; // [{ start, last }]
       for (const k of keys) {
-        if (k > dateKey) break;
-        const isP = state.days[k].periodFlow && state.days[k].periodFlow !== 'none';
-        if (!isP) continue;
+        const flow = (state.days[k] && state.days[k].periodFlow) || 'none';
+        if (flow === 'none') continue;
         if (cycles.length === 0) {
           cycles.push({ start: k, last: k });
         } else {
           const prev = cycles[cycles.length - 1];
-          const gapFromStart = Math.round((parseDateKey(k) - parseDateKey(prev.start)) / 86400000);
-          const gapFromLast = Math.round((parseDateKey(k) - parseDateKey(prev.last)) / 86400000);
+          const gapFromStart = diffCalendarDays(k, prev.start);
+          const gapFromLast = diffCalendarDays(k, prev.last);
           if (gapFromStart >= 14 && gapFromLast >= 5) {
             cycles.push({ start: k, last: k });
           } else {
@@ -4543,6 +4748,13 @@
           }
         }
       }
+      return cycles;
+    }
+
+    function getCycleStatus(dateKey) {
+      const view = getEffectiveCycleView();
+      const bc = getBirthControlStatus(dateKey);
+      const cycles = reconstructCycleEpisodes(dateKey);
 
       const todayFlow = (state.days[dateKey] && state.days[dateKey].periodFlow) || 'none';
 
@@ -4562,7 +4774,7 @@
         }
         let label = 'Symptom Tracking';
         if (lastBleed) {
-          const daysSince = Math.max(0, Math.round((parseDateKey(dateKey) - parseDateKey(lastBleed.last)) / 86400000));
+          const daysSince = Math.max(0, diffCalendarDays(dateKey, lastBleed.last));
           const monthsFree = Math.floor(daysSince / 30);
           label = monthsFree >= 1 ? `${monthsFree} mo bleed-free` : `${daysSince}d since last flow`;
         }
@@ -4580,7 +4792,7 @@
       // Compute adaptive baseline from logged cycles
       const observedLengths = [];
       for (let i = 1; i < cycles.length; i++) {
-        const len = Math.round((parseDateKey(cycles[i].start) - parseDateKey(cycles[i - 1].start)) / 86400000);
+        const len = diffCalendarDays(cycles[i].start, cycles[i - 1].start);
         if (len >= 18 && len <= 95) observedLengths.push(len);
       }
       const recentLengths = observedLengths.slice(-6);
@@ -4597,14 +4809,14 @@
 
       const periodDurations = cycles
         .slice(0, Math.max(1, cycles.length - 1))
-        .map(c => Math.round((parseDateKey(c.last) - parseDateKey(c.start)) / 86400000) + 1)
+        .map(c => diffCalendarDays(c.last, c.start) + 1)
         .filter(d => d >= 2 && d <= 12);
       const avgPeriodDays = periodDurations.length > 0
         ? Math.round(periodDurations.reduce((a, b) => a + b, 0) / periodDurations.length)
         : 5;
 
       const lastCycle = cycles.length ? cycles[cycles.length - 1] : null;
-      const diffDays = lastCycle ? Math.round((parseDateKey(dateKey) - parseDateKey(lastCycle.start)) / 86400000) + 1 : null;
+      const diffDays = lastCycle ? diffCalendarDays(dateKey, lastCycle.start) + 1 : null;
 
       // MODE B: Perimenopause tracking (irregular / lighter / wider gaps without false late alarms)
       if (view.mode === 'perimenopause') {
@@ -4754,16 +4966,165 @@
       };
     }
 
+    function computeCycleInsights(refDateKey) {
+      const view = getEffectiveCycleView();
+      const status = getCycleStatus(refDateKey);
+      const showDiet = isDietEnabled();
+      const showGym = isGymEnabled();
+      const cycles = reconstructCycleEpisodes(refDateKey);
+
+      const cycleRecords = [];
+      for (let i = 0; i < cycles.length; i++) {
+        const dur = diffCalendarDays(cycles[i].last, cycles[i].start) + 1;
+        const len = i > 0 ? diffCalendarDays(cycles[i].start, cycles[i - 1].start) : null;
+        cycleRecords.push({
+          start: cycles[i].start,
+          last: cycles[i].last,
+          durationDays: dur,
+          cycleLength: (len != null && len >= 18 && len <= 95) ? len : null
+        });
+      }
+
+      const validLengths = cycleRecords.map(c => c.cycleLength).filter(v => v != null);
+      const minCycle = validLengths.length ? Math.min(...validLengths) : null;
+      const maxCycle = validLengths.length ? Math.max(...validLengths) : null;
+      const avgPeriodDays = cycleRecords.length
+        ? Math.round(cycleRecords.reduce((a, c) => a + c.durationDays, 0) / cycleRecords.length)
+        : null;
+      const spread = (minCycle != null && maxCycle != null) ? (maxCycle - minCycle) : null;
+      const regularityLabel = spread == null ? 'Log 2+ cycles to see regularity'
+        : spread <= 4 ? `Steady (±${spread}d variance)`
+        : spread <= 9 ? `Mildly variable (${minCycle}–${maxCycle}d)`
+        : `Irregular (${minCycle}–${maxCycle}d)`;
+
+      // Last 30 days symptom counts & triggers
+      const last30 = getRangeDates('monthly');
+      const symCounts = Object.create(null);
+      let symDaysCount = 0;
+      for (const k of last30) {
+        const syms = (state.days[k] && state.days[k].symptoms) || [];
+        if (syms.length) symDaysCount++;
+        for (const s of syms) symCounts[s] = (symCounts[s] || 0) + 1;
+      }
+      const topSymptoms = Object.entries(symCounts)
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 6);
+
+      // Phase-by-phase body patterns (last 60 days)
+      const win60Start = shiftDateKey(refDateKey, -59);
+      const win60Label = `${win60Start} to ${refDateKey}`;
+      const foll = { weights: [], moods: [], kcals: [], hardSets: 0, totalSets: 0 };
+      const lut = { weights: [], moods: [], kcals: [], hardSets: 0, totalSets: 0 };
+      for (let i = 59; i >= 0; i--) {
+        const dk = shiftDateKey(refDateKey, -i);
+        const d = state.days[dk];
+        if (!d) continue;
+        let lastStart = null;
+        for (let c = cycles.length - 1; c >= 0; c--) {
+          if (cycles[c].start <= dk) { lastStart = cycles[c].start; break; }
+        }
+        if (!lastStart) continue;
+        const cDay = diffCalendarDays(dk, lastStart) + 1;
+        const onFlow = d.periodFlow && d.periodFlow !== 'none';
+        let bucket = null;
+        if (onFlow || cDay >= 15) bucket = lut;
+        else if (cDay >= 6 && cDay <= 14) bucket = foll;
+        if (!bucket) continue;
+
+        if (d.weightKg != null && Number(d.weightKg) > 0) bucket.weights.push(Number(d.weightKg));
+        const moodObj = MOODS.find(m => m.id === d.mood);
+        if (moodObj) bucket.moods.push(moodObj.score);
+        if (showDiet) {
+          const cal = getDayCalorieStats(dk);
+          if (cal.consumed > 0) bucket.kcals.push(cal.consumed);
+        }
+        if (showGym && Array.isArray(d.workoutSets)) {
+          for (const s of d.workoutSets) {
+            if (String(s.exerciseId || '').startsWith('act-')) continue;
+            bucket.totalSets++;
+            if (s.difficulty === 'hard') bucket.hardSets++;
+          }
+        }
+      }
+
+      const avgArr = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length) : null;
+      const phasePatterns = [];
+      const fW = avgArr(foll.weights), lW = avgArr(lut.weights);
+      if (fW != null && lW != null && foll.weights.length >= 2 && lut.weights.length >= 2 && (foll.weights.length + lut.weights.length) >= 6) {
+        const diff = Number((lW - fW).toFixed(1));
+        const nTot = foll.weights.length + lut.weights.length;
+        phasePatterns.push({
+          tag: 'Weight & Water Retention',
+          headline: diff > 0.1 ? `Luteal / period days averaged +${diff} kg` : diff < -0.1 ? `Luteal / period days averaged ${diff} kg` : `Weight stayed steady across phases`,
+          detail: diff > 0.1
+            ? `Averaged ${lW.toFixed(1)} kg across ${lut.weights.length} luteal/period days vs ${fW.toFixed(1)} kg across ${foll.weights.length} follicular days (n=${nTot}, ${win60Label}) — consistent with normal fluid shifts.`
+            : `Averaged ${lW.toFixed(1)} kg (luteal/period, n=${lut.weights.length}) vs ${fW.toFixed(1)} kg (follicular, n=${foll.weights.length}; ${win60Label}).`
+        });
+      }
+      const fM = avgArr(foll.moods), lM = avgArr(lut.moods);
+      if (fM != null && lM != null && foll.moods.length >= 2 && lut.moods.length >= 2 && (foll.moods.length + lut.moods.length) >= 6) {
+        const nTot = foll.moods.length + lut.moods.length;
+        phasePatterns.push({
+          tag: 'Mood & Energy',
+          headline: `Follicular ${fM.toFixed(1)}/5 vs Luteal/Period ${lM.toFixed(1)}/5`,
+          detail: fM > lM + 0.3
+            ? `Higher mood observed mid-cycle across n=${nTot} days (${foll.moods.length} follicular vs ${lut.moods.length} luteal/period, ${win60Label}).`
+            : `Mood remained balanced across phases (n=${nTot}, ${win60Label}).`
+        });
+      }
+      if (showGym && foll.totalSets >= 3 && lut.totalSets >= 3) {
+        const fHard = Math.round((foll.hardSets / foll.totalSets) * 100);
+        const lHard = Math.round((lut.hardSets / lut.totalSets) * 100);
+        phasePatterns.push({
+          tag: 'Gym Effort',
+          headline: lHard > fHard + 8 ? `Higher perceived effort in Luteal/Period (${lHard}% Hard vs ${fHard}%)` : `Training effort stayed steady (${fHard}% vs ${lHard}% Hard)`,
+          detail: `Compared ${lut.totalSets} luteal/period sets vs ${foll.totalSets} follicular sets (${win60Label}).`
+        });
+      }
+      if (showDiet) {
+        const fK = avgArr(foll.kcals), lK = avgArr(lut.kcals);
+        if (fK != null && lK != null && foll.kcals.length >= 1 && lut.kcals.length >= 2 && (foll.kcals.length + lut.kcals.length) >= 3) {
+          const kDiff = Math.round(lK - fK);
+          const nTot = foll.kcals.length + lut.kcals.length;
+          phasePatterns.push({
+            tag: 'Appetite & Cravings',
+            headline: kDiff > 40 ? `Luteal/Period days averaged +${kDiff} kcal` : `Calorie intake stayed consistent across phases`,
+            detail: `Averaged ${Math.round(lK)} kcal across ${lut.kcals.length} luteal/period days vs ${Math.round(fK)} kcal across ${foll.kcals.length} follicular days (n=${nTot}, ${win60Label}).`
+          });
+        }
+      }
+
+      const nextEst2 = status.nextEstDate && status.avgCycleLength
+        ? shiftDateKey(status.nextEstDate, status.avgCycleLength)
+        : null;
+
+      return {
+        view, status, cycleRecords: cycleRecords.slice(-4).reverse(), totalCyclesLogged: cycles.length,
+        minCycle, maxCycle, avgPeriodDays, regularityLabel,
+        topSymptoms, symDaysCount, phasePatterns, nextEst2
+      };
+    }
+
     function computeInsights(range) {
-      const isFemale = state.user.gender !== 'male' && state.user.showCycleSection !== false;
+      const isMale = state.user.gender === 'male';
+      const isFemale = !isMale && state.user.showCycleSection !== false;
       const showDiet = isDietEnabled();
       const showGym = isGymEnabled();
       const showSupps = isSupplementsEnabled();
-      const proteinTarget = state.user.proteinTargetG || 75;
-      const waterGoalL = 2.0;
+      const showSteps = isStepsEnabled();
+      const proteinTarget = Math.max(30, Number(state.user.proteinTargetG) || 75);
+      const waterGoalMl = Math.max(500, Number(state.user.waterGoalMl) || 2000);
+      const waterGoalL = waterGoalMl / 1000;
+      const stepGoal = Math.max(1000, Number(state.user.stepGoal) || 10000);
+      const safeCalFloor = isMale ? 1500 : 1200; // NIH / Academy of Nutrition & Dietetics adult reference floor
       const suppStack = state.supplements || [];
       const suppStackCount = suppStack.length;
       const dates = getRangeDates(range);
+
+      const parseSleepHours = raw => (raw !== null && raw !== undefined && raw !== '' && Number.isFinite(Number(raw))) ? Number(raw) : null;
+      const parseSleepQual = raw => (raw !== null && raw !== undefined && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 1 && Number(raw) <= 5) ? Number(raw) : null;
+
       const rows = dates.map(k => {
         const d = state.days[k] || {};
         const cal = getDayCalorieStats(k);
@@ -4773,19 +5134,24 @@
         const suppsTakenCount = Array.isArray(d.supplementsTaken)
           ? d.supplementsTaken.filter(id => suppStack.some(s => s.id === id)).length
           : 0;
+        const distKm = (d.workoutSets || []).reduce((acc, s) => acc + (Number(s.distanceKm) || 0), 0);
+        const wNum = (d.weightKg != null && Number(d.weightKg) > 0) ? Number(d.weightKg) : null;
         return {
           dateKey: k,
-          weight: d.weightKg || null,
-          sleepH: d.sleepHours || null,
-          sleepQ: d.sleepQuality || null,
+          weight: wNum,
+          sleepH: parseSleepHours(d.sleepHours),
+          sleepQ: parseSleepQual(d.sleepQuality),
           moodScore: moodObj ? moodObj.score : null,
           onPeriod,
+          hasMeals: Array.isArray(d.meals) && d.meals.length > 0,
           consumed: cal.consumed,
           protein: cal.protein || 0,
-          waterMl: d.waterMl || 0,
+          waterMl: Math.max(0, Number(d.waterMl) || 0),
+          steps: (d.steps !== null && d.steps !== undefined && d.steps !== '' && Number.isFinite(Number(d.steps))) ? Number(d.steps) : null,
           limit: cal.effectiveLimit,
           workoutKcal: workout.totalKcal,
           workoutSets: workout.totalSets,
+          distKm: Number(distKm.toFixed(2)),
           postFeeling: d.postWorkoutFeeling || d.postWorkoutFeel || null,
           suppsTakenCount
         };
@@ -4798,61 +5164,94 @@
       const onTargetDays = loggedCal.filter(r => r.consumed <= r.limit).length;
       const loggedWater = rows.filter(r => r.waterMl > 0);
       const avgWaterL = loggedWater.length ? (loggedWater.reduce((a, r) => a + r.waterMl, 0) / loggedWater.length / 1000).toFixed(1) : '—';
-      const waterHitDays = loggedWater.filter(r => r.waterMl >= waterGoalL * 1000).length;
+      const waterHitDays = loggedWater.filter(r => r.waterMl >= waterGoalMl).length;
+
+      const loggedSteps = showSteps ? rows.filter(r => r.steps != null && r.steps > 0) : [];
+      const avgSteps = loggedSteps.length ? Math.round(loggedSteps.reduce((a, r) => a + r.steps, 0) / loggedSteps.length) : 0;
+      const stepGoalHitDays = loggedSteps.filter(r => r.steps >= stepGoal).length;
 
       const suppLoggedDays = (showSupps && suppStackCount > 0) ? rows.filter(r => r.suppsTakenCount > 0).length : 0;
-      const suppAdherencePct = (showSupps && suppStackCount > 0)
+      const suppAdherencePct = (showSupps && suppStackCount > 0 && rows.length > 0)
         ? Math.round((rows.reduce((a, r) => a + Math.min(suppStackCount, r.suppsTakenCount), 0) / (rows.length * suppStackCount)) * 100)
         : 0;
 
       const loggedSleep = rows.filter(r => r.sleepH != null);
+      const loggedSleepQ = rows.filter(r => r.sleepQ != null);
       const avgSleepNum = loggedSleep.length ? (loggedSleep.reduce((a, r) => a + r.sleepH, 0) / loggedSleep.length) : null;
-      const avgSleepQNum = loggedSleep.length ? (loggedSleep.reduce((a, r) => a + (r.sleepQ || 3), 0) / loggedSleep.length) : null;
+      const avgSleepQNum = loggedSleepQ.length ? (loggedSleepQ.reduce((a, r) => a + r.sleepQ, 0) / loggedSleepQ.length) : null;
       const avgSleep = avgSleepNum != null ? avgSleepNum.toFixed(1) : '—';
       const avgSleepQ = avgSleepQNum != null ? avgSleepQNum.toFixed(1) : '—';
       const workoutDays = rows.filter(r => r.workoutSets > 0);
       const totalBurn = rows.reduce((a, r) => a + r.workoutKcal, 0);
+      const totalDistanceKm = Number(rows.reduce((a, r) => a + r.distKm, 0).toFixed(2));
       const weights = rows.filter(r => r.weight != null);
       const weightDelta = weights.length >= 2 ? (weights[weights.length - 1].weight - weights[0].weight).toFixed(1) : null;
 
-      // Oura-style Readiness & Balance Score (0-100) for selected date / recent window
-      const curDay = ensureDay(ui.selectedDate);
+      // Non-mutating read for selected date readiness calculation
+      const curDay = state.days[ui.selectedDate] || {};
       const curCal = getDayCalorieStats(ui.selectedDate);
-      const effSleepH = curDay.sleepHours != null ? curDay.sleepHours : (avgSleepNum != null ? avgSleepNum : 7.2);
-      const effSleepQ = curDay.sleepQuality != null ? curDay.sleepQuality : (avgSleepQNum != null ? avgSleepQNum : 3.5);
-      const sleepScore = Math.min(100, Math.round((Math.min(1, effSleepH / 7.5) * 60) + ((effSleepQ / 5) * 40)));
-      const protRatio = Math.min(1, (curCal.protein || avgProtein || 45) / proteinTarget);
-      const waterRatio = Math.min(1, ((curDay.waterMl || (loggedWater.length ? Number(avgWaterL) * 1000 : 1400)) / (waterGoalL * 1000)));
+      const curSleepH = parseSleepHours(curDay.sleepHours);
+      const curSleepQ = parseSleepQual(curDay.sleepQuality);
+      const effSleepH = curSleepH != null ? curSleepH : (avgSleepNum != null ? avgSleepNum : 7.2);
+      const effSleepQ = curSleepQ != null ? curSleepQ : (avgSleepQNum != null ? avgSleepQNum : 3.5);
+      const sleepScore = Math.max(0, Math.min(100, Math.round((Math.min(1, Math.max(0, effSleepH) / 7.5) * 60) + ((effSleepQ / 5) * 40))));
+      const protRatio = Math.min(1, Math.max(0, (curCal.protein || avgProtein || 45) / proteinTarget));
+      const curWaterMl = Math.max(0, Number(curDay.waterMl) || 0);
+      const waterRatio = Math.min(1, Math.max(0, (curWaterMl || (loggedWater.length ? Number(avgWaterL) * 1000 : 1400)) / waterGoalMl));
       const nutritionScore = showDiet
         ? Math.min(100, Math.round(protRatio * 55 + waterRatio * 45))
         : Math.min(100, Math.round(waterRatio * 100));
-      const feelingAdj = (showGym && (curDay.postWorkoutFeeling || curDay.postWorkoutFeel) === 'sore') ? -12 : (showGym && (curDay.postWorkoutFeeling || curDay.postWorkoutFeel) === 'tired') ? -15 : (showGym && (curDay.postWorkoutFeeling || curDay.postWorkoutFeel) === 'fresh') ? 8 : 0;
+      const curFeel = curDay.postWorkoutFeeling || curDay.postWorkoutFeel || null;
+      const feelingAdj = (showGym && curFeel === 'sore') ? -12 : (showGym && curFeel === 'tired') ? -15 : (showGym && curFeel === 'fresh') ? 8 : 0;
       const periodAdj = (isFemale && curDay.periodFlow === 'heavy') ? -8 : 0;
-      const recoveryScore = Math.max(45, Math.min(100, Math.round(78 + feelingAdj + periodAdj + (effSleepH >= 7 ? 10 : -8))));
-      const readinessScore = Math.round(sleepScore * 0.42 + nutritionScore * 0.30 + recoveryScore * 0.28);
-      const readinessLabel = readinessScore >= 82 ? 'Optimal — great day to push' : readinessScore >= 68 ? 'Steady — balanced pace' : 'Recover — prioritise rest & hydration';
+      const recoveryScore = Math.max(35, Math.min(100, Math.round(78 + feelingAdj + periodAdj + (effSleepH >= 7 ? 10 : -8))));
+      const readinessScore = Math.max(0, Math.min(100, Math.round(sleepScore * 0.42 + nutritionScore * 0.30 + recoveryScore * 0.28)));
 
-      // 30-day window for physiological correlations
-      const all30 = getRangeDates('monthly').map(k => {
+      // Check 7-day training load for overtraining guardrail
+      const recent7Keys = getRangeDates('weekly');
+      const recent7ActiveDays = recent7Keys.filter(k => getWorkoutSummary(k).totalSets > 0).length;
+      const recent7Fatigued = recent7Keys.some(k => {
+        const dd = state.days[k] || {};
+        const f = dd.postWorkoutFeeling || dd.postWorkoutFeel;
+        return f === 'tired' || f === 'sore' || dd.mood === 'tired' || dd.mood === 'low';
+      });
+      const overtrainingFlag = showGym && (recent7ActiveDays >= 7 || (recent7ActiveDays >= 6 && recent7Fatigued));
+
+      let readinessLabel = readinessScore >= 82 ? 'Optimal — great day to push' : readinessScore >= 68 ? 'Steady — balanced pace' : 'Recover — prioritise rest & hydration';
+      if (overtrainingFlag && readinessScore >= 82) {
+        readinessLabel = 'Steady — schedule an active recovery day';
+      }
+
+      // 30-day window for physiological correlations (require N >= 7 paired observations & >= 2 per comparison group)
+      const win30Dates = getRangeDates('monthly');
+      const win30Label = `${win30Dates[0]} to ${win30Dates[win30Dates.length - 1]}`;
+      const MIN_CORR_N = 7;
+      const MIN_GROUP_N = 2;
+
+      const all30 = win30Dates.map(k => {
         const d = state.days[k] || {};
         const cal = getDayCalorieStats(k);
         const moodObj = MOODS.find(m => m.id === d.mood);
         const workout = getWorkoutSummary(k);
         const onPeriod = isFemale && d.periodFlow && d.periodFlow !== 'none';
-        const syms = d.symptoms || [];
+        const rawFlow = d.periodFlow || 'none';
+        const syms = Array.isArray(d.symptoms) ? d.symptoms : [];
         const daySuppIds = Array.isArray(d.supplementsTaken) ? d.supplementsTaken : [];
         const suppsTakenCount = daySuppIds.filter(id => suppStack.some(s => s.id === id)).length;
         const tookEveningSupp = suppStack.some(s => daySuppIds.includes(s.id) && /magnesium|theanine|ashwagandha|melatonin/i.test(s.name));
         return {
-          sleepH: d.sleepHours,
-          sleepQ: d.sleepQuality,
+          dateKey: k,
+          sleepH: parseSleepHours(d.sleepHours),
+          sleepQ: parseSleepQual(d.sleepQuality),
           moodScore: moodObj ? moodObj.score : null,
           consumed: cal.consumed,
           limit: cal.effectiveLimit,
           protein: cal.protein || 0,
-          waterMl: d.waterMl || 0,
+          waterMl: Math.max(0, Number(d.waterMl) || 0),
+          steps: (d.steps !== null && d.steps !== undefined && d.steps !== '' && Number.isFinite(Number(d.steps))) ? Number(d.steps) : null,
           workoutSets: workout.totalSets,
           onPeriod,
+          rawFlow,
           hasVasomotor: syms.some(s => s === 'Hot Flushes' || s === 'Night Sweats' || s === 'Sleep Disruption'),
           suppsTakenCount,
           tookEveningSupp
@@ -4860,119 +5259,232 @@
       });
 
       const correlations = [];
-      const goodSleep = all30.filter(r => r.sleepH >= 7 && r.moodScore != null);
+
+      // 1. Sleep -> Mood (AASM / SRS adult sleep consensus: 7-9h/night)
+      const goodSleep = all30.filter(r => r.sleepH != null && r.sleepH >= 7 && r.moodScore != null);
       const shortSleep = all30.filter(r => r.sleepH != null && r.sleepH < 7 && r.moodScore != null);
-      if (goodSleep.length && shortSleep.length) {
-        const avgGoodMood = (goodSleep.reduce((a, r) => a + r.moodScore, 0) / goodSleep.length).toFixed(1);
-        const avgShortMood = (shortSleep.reduce((a, r) => a + r.moodScore, 0) / shortSleep.length).toFixed(1);
+      if (goodSleep.length >= MIN_GROUP_N && shortSleep.length >= MIN_GROUP_N && (goodSleep.length + shortSleep.length) >= MIN_CORR_N) {
+        const gMean = goodSleep.reduce((a, r) => a + r.moodScore, 0) / goodSleep.length;
+        const sMean = shortSleep.reduce((a, r) => a + r.moodScore, 0) / shortSleep.length;
+        const nTot = goodSleep.length + shortSleep.length;
+        const delta = gMean - sMean;
+        const headline = delta >= 0.2
+          ? `7h+ sleep associated with higher mood (${gMean.toFixed(1)}/5 vs ${sMean.toFixed(1)}/5)`
+          : delta <= -0.2
+            ? `7h+ nights averaged ${gMean.toFixed(1)}/5 mood vs ${sMean.toFixed(1)}/5 on <7h nights`
+            : `Mood stayed steady across 7h+ (${gMean.toFixed(1)}/5) and <7h (${sMean.toFixed(1)}/5) nights`;
         correlations.push({
           tag: 'Sleep → Mood',
-          headline: `7h+ sleep lifts mood (${avgGoodMood}/5 vs ${avgShortMood}/5)`,
-          detail: showDiet
-            ? `Consistent 7h+ nights correlate with steadier energy and better calorie adherence.`
-            : `Consistent 7h+ nights correlate with steadier daily mood and recovery.`
+          headline,
+          detail: `Observed across n=${nTot} paired days (${goodSleep.length} nights ≥7h vs ${shortSleep.length} nights <7h, ${win30Label}; AASM 7–9h adult sleep guideline). Association, not causation.`,
+          trace: { window: win30Label, nTotal: nTot, nHigh: goodSleep.length, nLow: shortSleep.length, meanHigh: Number(gMean.toFixed(2)), meanLow: Number(sMean.toFixed(2)), guideline: 'AASM 7-9h' }
         });
       }
 
+      // 2. Protein -> Target Adherence (ISSN / PROT-AGE 1.2-1.5g/kg reference)
       if (showDiet) {
         const highProt = all30.filter(r => r.consumed > 0 && r.protein >= proteinTarget);
         const lowProt = all30.filter(r => r.consumed > 0 && r.protein < proteinTarget);
-        if (highProt.length && lowProt.length) {
+        if (highProt.length >= MIN_GROUP_N && lowProt.length >= MIN_GROUP_N && (highProt.length + lowProt.length) >= MIN_CORR_N) {
           const hpOnLimit = Math.round((highProt.filter(r => r.consumed <= r.limit).length / highProt.length) * 100);
           const lpOnLimit = Math.round((lowProt.filter(r => r.consumed <= r.limit).length / lowProt.length) * 100);
+          const nTot = highProt.length + lowProt.length;
+          const headline = hpOnLimit > lpOnLimit + 5
+            ? `Meeting ${proteinTarget}g protein associated with higher calorie-target adherence (${hpOnLimit}% vs ${lpOnLimit}%)`
+            : `${hpOnLimit}% on-target when ≥${proteinTarget}g protein vs ${lpOnLimit}% below target`;
           correlations.push({
             tag: 'Protein → Satiety',
-            headline: hpOnLimit >= lpOnLimit ? `Hitting ${proteinTarget}g protein boosts target adherence (${hpOnLimit}% vs ${lpOnLimit}%)` : `${proteinHitDays}/${loggedCal.length} days hit your ${proteinTarget}g protein target`,
-            detail: `Higher-protein days help keep evening snacking in check.`
+            headline,
+            detail: `Observed across n=${nTot} logged food days (${highProt.length} days ≥${proteinTarget}g vs ${lowProt.length} days <${proteinTarget}g, ${win30Label}; ISSN 1.2–1.6 g/kg active reference).`,
+            trace: { window: win30Label, nTotal: nTot, nHigh: highProt.length, nLow: lowProt.length, pctHigh: hpOnLimit, pctLow: lpOnLimit, guideline: 'ISSN 1.2-1.6g/kg' }
           });
         }
       }
 
-      const hydGood = all30.filter(r => r.waterMl >= 1750 && r.moodScore != null);
-      const hydLow = all30.filter(r => r.waterMl > 0 && r.waterMl < 1750 && r.moodScore != null);
-      if (hydGood.length && hydLow.length) {
-        const hgMood = (hydGood.reduce((a, r) => a + r.moodScore, 0) / hydGood.length).toFixed(1);
-        const hlMood = (hydLow.reduce((a, r) => a + r.moodScore, 0) / hydLow.length).toFixed(1);
+      // 3. Hydration -> Mood (User waterGoalMl / EFSA 2.0-2.5L fluid reference)
+      const hydGood = all30.filter(r => r.waterMl >= waterGoalMl && r.moodScore != null);
+      const hydLow = all30.filter(r => r.waterMl > 0 && r.waterMl < waterGoalMl && r.moodScore != null);
+      if (hydGood.length >= MIN_GROUP_N && hydLow.length >= MIN_GROUP_N && (hydGood.length + hydLow.length) >= MIN_CORR_N) {
+        const hgNum = hydGood.reduce((a, r) => a + r.moodScore, 0) / hydGood.length;
+        const hlNum = hydLow.reduce((a, r) => a + r.moodScore, 0) / hydLow.length;
+        const nTot = hydGood.length + hydLow.length;
+        const goalLabel = `${Number(waterGoalL.toFixed(2))}L`;
+        const headline = hgNum >= hlNum + 0.2
+          ? `${goalLabel}+ water days associated with higher mood (${hgNum.toFixed(1)}/5 vs ${hlNum.toFixed(1)}/5)`
+          : `${goalLabel}+ water days averaged ${hgNum.toFixed(1)}/5 mood vs ${hlNum.toFixed(1)}/5 below goal`;
         correlations.push({
           tag: 'Hydration → Energy',
-          headline: `1.75L+ water days average ${hgMood}/5 mood vs ${hlMood}/5`,
-          detail: `Keeping fluids up supports energy and reduces afternoon fatigue.`
+          headline,
+          detail: `Observed across n=${nTot} paired days (${hydGood.length} days ≥${waterGoalMl}ml vs ${hydLow.length} days <${waterGoalMl}ml, ${win30Label}; EFSA fluid intake reference).`,
+          trace: { window: win30Label, nTotal: nTot, nHigh: hydGood.length, nLow: hydLow.length, meanHigh: Number(hgNum.toFixed(2)), meanLow: Number(hlNum.toFixed(2)), thresholdMl: waterGoalMl }
         });
       }
 
+      // 4. Female Vasomotor & Cycle Appetite associations
       if (isFemale) {
         const vDays = all30.filter(r => r.hasVasomotor && r.sleepQ != null);
         const nvDays = all30.filter(r => !r.hasVasomotor && r.sleepQ != null);
-        if (vDays.length && nvDays.length) {
+        if (vDays.length >= MIN_GROUP_N && nvDays.length >= MIN_GROUP_N && (vDays.length + nvDays.length) >= MIN_CORR_N) {
           const vSq = (vDays.reduce((a, r) => a + r.sleepQ, 0) / vDays.length).toFixed(1);
           const nvSq = (nvDays.reduce((a, r) => a + r.sleepQ, 0) / nvDays.length).toFixed(1);
+          const nTot = vDays.length + nvDays.length;
           correlations.push({
             tag: 'Flushes → Sleep',
-            headline: `Hot flush / night sweat days average ${vSq}/5 sleep quality vs ${nvSq}/5`,
-            detail: `Tracking vasomotor symptoms alongside sleep helps pinpoint triggers like evening caffeine or warm room temps.`
+            headline: `Vasomotor symptom days averaged ${vSq}/5 sleep quality vs ${nvSq}/5`,
+            detail: `Observed across n=${nTot} rated nights (${vDays.length} with hot flushes/night sweats vs ${nvDays.length} without, ${win30Label}).`,
+            trace: { window: win30Label, nTotal: nTot, nHigh: vDays.length, nLow: nvDays.length }
           });
         }
 
         if (showDiet) {
           const pDays = all30.filter(r => r.onPeriod && r.consumed > 0);
           const nonPDays = all30.filter(r => !r.onPeriod && r.consumed > 0);
-          if (pDays.length && nonPDays.length) {
+          if (pDays.length >= MIN_GROUP_N && nonPDays.length >= MIN_GROUP_N && (pDays.length + nonPDays.length) >= MIN_CORR_N) {
             const pAvg = Math.round(pDays.reduce((a, r) => a + r.consumed, 0) / pDays.length);
             const npAvg = Math.round(nonPDays.reduce((a, r) => a + r.consumed, 0) / nonPDays.length);
             const diff = pAvg - npAvg;
+            const nTot = pDays.length + nonPDays.length;
             correlations.push({
               tag: 'Cycle → Appetite',
-              headline: diff > 40 ? `Period days average +${diff} kcal higher intake` : `Intake stays steady across your cycle`,
-              detail: diff > 40
-                ? `Averaging ${pAvg} kcal on period days vs ${npAvg} kcal otherwise. Feel free to bump your limit +100–150 kcal on heavier days.`
-                : `Averaging ${pAvg} kcal on period days vs ${npAvg} kcal off-period.`
+              headline: diff > 40 ? `Period days averaged +${diff} kcal higher intake` : `Intake stayed steady across your cycle`,
+              detail: `Observed across n=${nTot} logged days (${pDays.length} period days avg ${pAvg} kcal vs ${nonPDays.length} non-period days avg ${npAvg} kcal, ${win30Label}).`,
+              trace: { window: win30Label, nTotal: nTot, nPeriod: pDays.length, nNonPeriod: nonPDays.length, meanPeriod: pAvg, meanNonPeriod: npAvg }
             });
           }
         }
       }
 
+      // 5. Activity -> Sleep (WHO / ACSM physical activity & sleep quality association)
       if (showGym) {
         const wDays = all30.filter(r => r.workoutSets > 0 && r.sleepQ != null);
         const restDays = all30.filter(r => r.workoutSets === 0 && r.sleepQ != null);
-        if (wDays.length && restDays.length) {
-          const wSq = (wDays.reduce((a, r) => a + r.sleepQ, 0) / wDays.length).toFixed(1);
-          const rSq = (restDays.reduce((a, r) => a + r.sleepQ, 0) / restDays.length).toFixed(1);
+        if (wDays.length >= MIN_GROUP_N && restDays.length >= MIN_GROUP_N && (wDays.length + restDays.length) >= MIN_CORR_N) {
+          const wSq = wDays.reduce((a, r) => a + r.sleepQ, 0) / wDays.length;
+          const rSq = restDays.reduce((a, r) => a + r.sleepQ, 0) / restDays.length;
+          const nTot = wDays.length + restDays.length;
+          const headline = wSq >= rSq + 0.2
+            ? `Active days associated with higher sleep quality (${wSq.toFixed(1)}/5 vs ${rSq.toFixed(1)}/5)`
+            : `Workout days averaged ${wSq.toFixed(1)}/5 sleep quality vs ${rSq.toFixed(1)}/5 on rest days`;
           correlations.push({
             tag: 'Activity → Sleep',
-            headline: Number(wSq) >= Number(rSq) ? `Better sleep quality on workout days (${wSq}/5 vs ${rSq}/5)` : `Rest days average ${rSq}/5 sleep quality`,
-            detail: `Studied across ${wDays.length} active session${wDays.length === 1 ? '' : 's'} in the past 30 days.`
+            headline,
+            detail: `Observed across n=${nTot} rated nights (${wDays.length} active days vs ${restDays.length} rest days, ${win30Label}; WHO/ACSM activity reference).`,
+            trace: { window: win30Label, nTotal: nTot, nActive: wDays.length, nRest: restDays.length }
           });
         }
       }
 
+      // 6. Supplements -> Sleep
       if (showSupps && suppStackCount > 0) {
         const sSleep = all30.filter(r => r.tookEveningSupp && r.sleepQ != null);
         const noSSleep = all30.filter(r => !r.tookEveningSupp && r.sleepQ != null);
-        if (sSleep.length >= 2 && noSSleep.length >= 2) {
+        if (sSleep.length >= MIN_GROUP_N && noSSleep.length >= MIN_GROUP_N && (sSleep.length + noSSleep.length) >= MIN_CORR_N) {
           const sSq = (sSleep.reduce((a, r) => a + r.sleepQ, 0) / sSleep.length).toFixed(1);
           const nSq = (noSSleep.reduce((a, r) => a + r.sleepQ, 0) / noSSleep.length).toFixed(1);
+          const nTot = sSleep.length + noSSleep.length;
           correlations.push({
             tag: 'Supplements → Sleep',
-            headline: `Bedtime supplement nights average ${sSq}/5 sleep quality vs ${nSq}/5`,
-            detail: `Comparing nights with your calming/sleep stack against missed nights.`
+            headline: `Evening supplement nights averaged ${sSq}/5 sleep quality vs ${nSq}/5`,
+            detail: `Observed across n=${nTot} rated nights (${sSleep.length} with evening stack vs ${noSSleep.length} without, ${win30Label}).`,
+            trace: { window: win30Label, nTotal: nTot, nWith: sSleep.length, nWithout: noSSleep.length }
           });
-        } else if (suppLoggedDays > 0) {
+        } else if (rows.length >= MIN_CORR_N && suppLoggedDays >= 3) {
           correlations.push({
             tag: 'Supplements → Routine',
             headline: `${suppLoggedDays}/${rows.length} days checked in (${suppAdherencePct}% stack adherence)`,
-            detail: `Tracking ${suppStackCount} active supplement${suppStackCount === 1 ? '' : 's'} across your ${range} view.`
+            detail: `Tracked across ${rows.length} days (${dates[0]} to ${dates[dates.length - 1]}) for ${suppStackCount} active supplement${suppStackCount === 1 ? '' : 's'}.`
           });
         }
+      }
+
+      // 7. Steps -> Sleep (CDC / Tudor-Locke daily step activity reference)
+      if (showSteps) {
+        const hiStep = all30.filter(r => r.steps != null && r.steps >= stepGoal && r.sleepQ != null);
+        const loStep = all30.filter(r => r.steps != null && r.steps > 0 && r.steps < stepGoal && r.sleepQ != null);
+        if (hiStep.length >= MIN_GROUP_N && loStep.length >= MIN_GROUP_N && (hiStep.length + loStep.length) >= MIN_CORR_N) {
+          const hs = hiStep.reduce((a, r) => a + r.sleepQ, 0) / hiStep.length;
+          const ls = loStep.reduce((a, r) => a + r.sleepQ, 0) / loStep.length;
+          const nTot = hiStep.length + loStep.length;
+          const kLabel = Number((stepGoal / 1000).toFixed(1));
+          const headline = hs >= ls + 0.2
+            ? `${kLabel}k+ step days associated with higher sleep quality (${hs.toFixed(1)}/5 vs ${ls.toFixed(1)}/5)`
+            : `${kLabel}k+ step days averaged ${hs.toFixed(1)}/5 sleep quality vs ${ls.toFixed(1)}/5`;
+          correlations.push({
+            tag: 'Steps → Sleep',
+            headline,
+            detail: `Observed across n=${nTot} paired days (${hiStep.length} days ≥${stepGoal.toLocaleString()} steps vs ${loStep.length} days below goal, ${win30Label}).`,
+            trace: { window: win30Label, nTotal: nTot, nHigh: hiStep.length, nLow: loStep.length, stepGoal }
+          });
+        }
+      }
+
+      // Clinical & Wellness Safety Guardrails (neutral, non-diagnostic)
+      const safetyNotices = [];
+      const recent14 = all30.slice(-14);
+
+      if (showDiet) {
+        const veryLowCalDays = recent14.filter(r => r.consumed > 0 && r.consumed < 1000);
+        const recentFoodDays = recent14.filter(r => r.consumed > 0);
+        const recentAvgCal = recentFoodDays.length ? Math.round(recentFoodDays.reduce((a, r) => a + r.consumed, 0) / recentFoodDays.length) : null;
+        if (veryLowCalDays.length >= 3 || (recentFoodDays.length >= 4 && recentAvgCal != null && recentAvgCal < safeCalFloor)) {
+          safetyNotices.push({
+            tag: 'Nutrition Floor Check-in',
+            body: `Recent logged intake averaged ${recentAvgCal} kcal/day across ${recentFoodDays.length} logged days (general adult unsupervised reference floors are ≥${safeCalFloor} kcal/day). Partial logs can skew averages — if you are intentionally restricting intake this low, consider consulting a healthcare professional or registered dietitian.`
+          });
+        }
+        const extremeHighCal = rows.filter(r => r.consumed > 6500);
+        if (extremeHighCal.length > 0) {
+          safetyNotices.push({
+            tag: 'Possible Calorie Entry Typo',
+            body: `${extremeHighCal[0].dateKey} has ${extremeHighCal[0].consumed.toLocaleString()} kcal logged. Double-check portion multipliers or custom kcal entries on that date.`
+          });
+        }
+      }
+
+      const severeShortSleep = recent14.filter(r => r.sleepH != null && r.sleepH < 5);
+      const prolongedSleep = recent14.filter(r => r.sleepH != null && r.sleepH > 11);
+      if (severeShortSleep.length >= 3) {
+        safetyNotices.push({
+          tag: 'Sleep Debt Check-in',
+          body: `${severeShortSleep.length} nights in the past 2 weeks were under 5 hours (AASM guidelines recommend 7–9h for adults). Prioritise recovery rest, and consider speaking with a healthcare professional if severe sleep difficulty persists.`
+        });
+      } else if (prolongedSleep.length >= 3) {
+        safetyNotices.push({
+          tag: 'Extended Sleep Check-in',
+          body: `${prolongedSleep.length} recent logs exceeded 11 hours. Extra sleep is common during recovery; if persistent daytime fatigue continues, consider consulting a healthcare professional.`
+        });
+      }
+
+      if (overtrainingFlag) {
+        safetyNotices.push({
+          tag: 'Rest & Recovery Reminder',
+          body: `You logged workouts on ${recent7ActiveDays} of the past 7 days${recent7Fatigued ? ' alongside soreness or fatigue' : ''}. ACSM guidelines recommend dedicated rest days so muscles and connective tissue can recover.`
+        });
+      }
+
+      if (weights.length >= 2 && Math.abs(Number(weightDelta)) >= 4.0) {
+        safetyNotices.push({
+          tag: 'Rapid Weight Shift Notice',
+          body: `Logged weight shifted by ${Number(weightDelta) > 0 ? '+' : ''}${weightDelta} kg between ${weights[0].dateKey} and ${weights[weights.length - 1].dateKey}. Verify recent entries for decimal typos, and consult a healthcare professional if rapid unintentional weight change continues.`
+        });
+      }
+
+      if (isFemale && getEffectiveCycleView().mode === 'menopause' && all30.some(r => r.rawFlow !== 'none')) {
+        safetyNotices.push({
+          tag: 'Cycle Health Note',
+          body: `Spotting or bleeding was logged in Menopause mode during the past 30 days. Mention any unexpected post-menopausal bleeding to a healthcare professional.`
+        });
       }
 
       return {
         rows, avgCal, avgProtein, proteinTarget, proteinHitDays, onTargetDays, loggedCalCount: loggedCal.length,
         avgWaterL, waterGoalL, waterHitDays, loggedWaterCount: loggedWater.length,
+        avgSteps, stepGoal, stepGoalHitDays, loggedStepsCount: loggedSteps.length,
         suppStackCount, suppLoggedDays, suppAdherencePct,
-        avgSleep, avgSleepQ, workoutCount: workoutDays.length, totalBurn,
+        avgSleep, avgSleepQ, workoutCount: workoutDays.length, totalBurn, totalDistanceKm,
         weights, weightDelta, latestWeight: weights.length ? weights[weights.length - 1].weight : null,
         readinessScore, readinessLabel, sleepScore, nutritionScore, recoveryScore,
-        correlations
+        correlations, safetyNotices
       };
     }
 
@@ -5168,18 +5680,22 @@
                 <button id="btn-edit-limit" class="text-[#F0B6B8] font-medium underline underline-offset-2">Edit limit</button>
               </div>
 
-              <div class="grid grid-cols-3 gap-2 pt-3 text-center">
+              <div class="grid grid-cols-4 gap-1.5 pt-3 text-center">
                 <div class="surface-subtle py-2 px-1">
-                  <div class="text-xs text-[#B88F96]">Protein</div>
-                  <div class="text-sm font-semibold tabular-nums mt-0.5">${cal.protein}<span class="text-xs font-normal text-[#B88F96]">/${state.user.proteinTargetG || 75}g</span></div>
+                  <div class="text-[11px] text-[#B88F96]">Protein</div>
+                  <div class="text-xs font-semibold tabular-nums mt-0.5">${cal.protein}<span class="text-[10px] font-normal text-[#B88F96]">/${state.user.proteinTargetG || 75}g</span></div>
                 </div>
                 <div class="surface-subtle py-2 px-1">
-                  <div class="text-xs text-[#B88F96]">Carbs</div>
-                  <div class="text-sm font-semibold tabular-nums mt-0.5">${cal.carbs}g</div>
+                  <div class="text-[11px] text-[#B88F96]">Carbs</div>
+                  <div class="text-xs font-semibold tabular-nums mt-0.5">${cal.carbs}g</div>
                 </div>
                 <div class="surface-subtle py-2 px-1">
-                  <div class="text-xs text-[#B88F96]">Burned</div>
-                  <div class="text-sm font-semibold tabular-nums mt-0.5 text-[#9BD1AE]">${cal.workoutBurn} kcal</div>
+                  <div class="text-[11px] text-[#B88F96]">Fat</div>
+                  <div class="text-xs font-semibold tabular-nums mt-0.5">${cal.fat}g</div>
+                </div>
+                <div class="surface-subtle py-2 px-1">
+                  <div class="text-[11px] text-[#B88F96]">Burned</div>
+                  <div class="text-xs font-semibold tabular-nums mt-0.5 text-[#9BD1AE]">${cal.workoutBurn}</div>
                 </div>
               </div>
             </section>
@@ -5199,19 +5715,39 @@
             </div>
           </section>
 
-          <section class="surface-card px-4 py-3">
+          <section class="surface-card px-4 py-3 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h2 class="text-sm font-semibold text-[#FDF5F4]">Hydration</h2>
                 <p class="text-xs text-[#B88F96] tabular-nums">${day.waterMl || 0} / ${state.user.waterGoalMl || 2000} ml</p>
               </div>
               <div class="flex items-center gap-1.5">
-                <button id="btn-water-dec" class="btn-secondary px-2.5 py-1.5 text-xs">−250</button>
-                <button id="btn-water-inc250" class="btn-primary px-3 py-1.5 text-xs">+250ml</button>
-                <button id="btn-water-inc500" class="btn-secondary px-2.5 py-1.5 text-xs">+500ml</button>
+                <input id="input-today-water" type="number" min="0" max="15000" step="50" value="${day.waterMl ? day.waterMl : ''}" placeholder="0" class="input-field w-20 py-1.5 px-2 text-center text-xs font-semibold tabular-nums" aria-label="Water intake in ml" />
+                <span class="text-[11px] text-[#B88F96]">ml</span>
               </div>
             </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button id="btn-water-dec" class="btn-secondary py-1.5 text-xs">−250 ml</button>
+              <button id="btn-water-inc250" class="btn-primary py-1.5 text-xs">+250 ml</button>
+              <button id="btn-water-inc500" class="btn-secondary py-1.5 text-xs">+500 ml</button>
+            </div>
           </section>
+
+          ${isStepsEnabled() ? `
+            <section class="surface-card px-4 py-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm font-semibold text-[#FDF5F4]">Steps</h2>
+                  <p class="text-xs text-[#B88F96] tabular-nums">${(day.steps || 0).toLocaleString()} / ${(state.user.stepGoal || 10000).toLocaleString()}</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" id="btn-steps-inc1k" class="btn-secondary px-2 py-1.5 text-xs">+1k</button>
+                  <button type="button" id="btn-steps-inc2k" class="btn-secondary px-2 py-1.5 text-xs">+2k</button>
+                  <input id="input-today-steps" type="number" min="0" max="100000" step="100" value="${day.steps != null ? day.steps : ''}" placeholder="0" class="input-field w-20 py-1.5 px-2 text-center text-xs font-semibold tabular-nums" />
+                </div>
+              </div>
+            </section>
+          ` : ''}
 
           ${showSupps ? (() => {
             const stack = state.supplements || [];
@@ -5324,18 +5860,6 @@
                   <p class="text-[11px] text-[#B88F96] mt-0.5">${escapeHtml(cycle.sublabel || '')}</p>
                 </div>
                 <span class="text-xs px-2.5 py-0.5 rounded-full shrink-0 ${cycle.onPeriod ? 'bg-[rgba(232,111,122,0.24)] text-[#FFB7BE]' : 'bg-[rgba(255,220,215,0.08)] text-[#D5B2B7]'}">${escapeHtml(cycle.label)}</span>
-              </div>
-
-              <!-- 1-tap stage view selector -->
-              <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
-                ${[
-                  { id: 'period_bc', label: 'Period + BC' },
-                  { id: 'period', label: 'Period Only' },
-                  { id: 'perimenopause', label: 'Peri-menopause' },
-                  { id: 'menopause', label: 'Menopause' }
-                ].map(m => `
-                  <button type="button" data-cycle-mode="${m.id}" class="pill px-2.5 py-1 text-[11px] whitespace-nowrap ${cView.mode === m.id ? 'active' : ''}">${m.label}</button>
-                `).join('')}
               </div>
 
               ${cView.mode === 'menopause' ? `
@@ -5558,7 +6082,7 @@
       return `
         <div class="mt-2 space-y-1.5">
           ${matches.map(item => `
-            <button ${item.isRecipe ? `data-tweak-recipe="${item.recipeId}"` : `data-quick-db="${escapeHtml(item.name)}"`} class="w-full flex items-center justify-between text-left px-3 py-2 rounded-xl bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.09)] hover:bg-[rgba(255,220,215,0.1)]">
+            <button ${item.isRecipe ? `data-tweak-recipe="${escapeHtml(item.recipeId)}"` : `data-quick-db="${escapeHtml(item.name)}"`} class="w-full flex items-center justify-between text-left px-3 py-2 rounded-xl bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.09)] hover:bg-[rgba(255,220,215,0.1)]">
               <span class="text-xs text-[#FDF5F4]">${escapeHtml(item.name)}${item.isRecipe ? ' <span class="text-[#F0B6B8]">· Recipe</span>' : ''}</span>
               <span class="text-xs font-semibold tabular-nums text-[#F0B6B8]">${item.kcal} kcal</span>
             </button>
@@ -5631,7 +6155,16 @@
 
           <!-- Logged Today (primary view right below logging) -->
           <section class="surface-card p-4">
-            <h2 class="text-sm font-semibold text-[#FDF5F4] mb-3">Logged Today (${day.meals.length})</h2>
+            ${(() => {
+              const yKey = shiftDateKey(ui.selectedDate, -1);
+              const yMeals = (state.days[yKey] && state.days[yKey].meals) || [];
+              return `
+                <div class="flex items-center justify-between gap-2 mb-3">
+                  <h2 class="text-sm font-semibold text-[#FDF5F4]">Logged Today (${day.meals.length})</h2>
+                  ${yMeals.length > 0 ? `<button type="button" id="btn-copy-yesterday-meals" class="text-[11px] text-[#F0B6B8] underline shrink-0">Copy yesterday (${yMeals.length})</button>` : ''}
+                </div>
+              `;
+            })()}
             ${day.meals.length === 0 ? `
               <p class="text-xs text-[#B88F96] py-3 text-center">Nothing logged yet today.</p>
             ` : `
@@ -5643,18 +6176,18 @@
                       <div class="min-w-0 flex-1">
                         <div class="flex items-center gap-2">
                           <span class="text-xs font-medium text-[#FDF5F4] truncate">${escapeHtml(m.name)}</span>
-                          <span class="text-xs text-[#AA8188]">· ${m.mealType}</span>
+                          <span class="text-xs text-[#AA8188]">· ${escapeHtml(m.mealType || 'Meal')}</span>
                         </div>
                         ${m.meta ? `<div class="text-xs text-[#B88F96] mt-0.5">${escapeHtml(m.meta)}</div>` : ''}
                         <div class="text-xs text-[#DFC0C4] mt-1 tabular-nums">${m.kcal} kcal · P ${m.p}g · C ${m.c}g · F ${m.f}g</div>
                       </div>
                       <div class="flex items-center gap-1 shrink-0">
                         <div class="inline-flex items-center rounded-full border border-[rgba(255,220,215,0.16)] overflow-hidden">
-                          <button data-mult-dec="${m.id}" class="px-1.5 py-0.5 text-[11px] text-[#C9A3A9] hover:text-[#FDF5F4]" aria-label="Decrease portion">−</button>
+                          <button data-mult-dec="${escapeHtml(m.id)}" class="px-1.5 py-0.5 text-[11px] text-[#C9A3A9] hover:text-[#FDF5F4]" aria-label="Decrease portion">−</button>
                           <span class="px-1.5 py-0.5 text-[11px] tabular-nums font-medium ${mult !== 1 ? 'text-[#F0B6B8]' : 'text-[#DFC0C4]'}">${mult}×</span>
-                          <button data-mult-inc="${m.id}" class="px-1.5 py-0.5 text-[11px] text-[#C9A3A9] hover:text-[#FDF5F4]" aria-label="Increase portion">+</button>
+                          <button data-mult-inc="${escapeHtml(m.id)}" class="px-1.5 py-0.5 text-[11px] text-[#C9A3A9] hover:text-[#FDF5F4]" aria-label="Increase portion">+</button>
                         </div>
-                        <button data-del-meal="${m.id}" class="text-[#AA8188] hover:text-[#E86F7A] text-sm px-1" aria-label="Remove item">×</button>
+                        <button data-del-meal="${escapeHtml(m.id)}" class="text-[#AA8188] hover:text-[#E86F7A] text-sm px-1" aria-label="Remove item">×</button>
                       </div>
                     </div>
                   `;
@@ -5691,14 +6224,14 @@
                         <div class="text-sm font-semibold text-[#FDF5F4]">${escapeHtml(r.name)}</div>
                         <div class="text-xs text-[#F0B6B8] tabular-nums mt-0.5">${t.kcal} kcal · P ${t.p}g · C ${t.c}g · F ${t.f}g</div>
                       </div>
-                      <button data-del-recipe="${r.id}" class="text-[#AA8188] hover:text-[#E86F7A] text-sm px-1" aria-label="Delete recipe">×</button>
+                      <button data-del-recipe="${escapeHtml(r.id)}" class="text-[#AA8188] hover:text-[#E86F7A] text-sm px-1" aria-label="Delete recipe">×</button>
                     </div>
                     <div class="text-xs text-[#B88F96] mb-3 leading-relaxed">
-                      ${r.ingredients.map(i => `${i.amount}${i.unit} ${escapeHtml(i.name)}`).join(' · ')}
+                      ${r.ingredients.map(i => `${i.amount}${escapeHtml(i.unit)} ${escapeHtml(i.name)}`).join(' · ')}
                     </div>
                     <div class="grid grid-cols-2 gap-2">
-                      <button data-quick-log-recipe="${r.id}" class="btn-primary py-2 text-xs">+ Log (${t.kcal} kcal)</button>
-                      <button data-tweak-recipe="${r.id}" class="btn-secondary py-2 text-xs">Tweak & Log</button>
+                      <button data-quick-log-recipe="${escapeHtml(r.id)}" class="btn-primary py-2 text-xs">+ Log (${t.kcal} kcal)</button>
+                      <button data-tweak-recipe="${escapeHtml(r.id)}" class="btn-secondary py-2 text-xs">Tweak & Log</button>
                     </div>
                   </div>
                 `;
@@ -6151,7 +6684,32 @@
         `;
       }
 
+      const dist7 = getDistanceSummary(7);
+      const dist30 = getDistanceSummary(30);
+
       return `
+        ${dist30.totalKm > 0 ? `
+          <section class="surface-card p-4">
+            <div class="flex items-center justify-between mb-2.5">
+              <h2 class="text-sm font-semibold text-[#FDF5F4]">Run & Distance Summary</h2>
+              ${dist7.avgPaceLabel ? `<span class="text-xs text-[#9BD1AE] tabular-nums">Avg ${dist7.avgPaceLabel}</span>` : ''}
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="surface-subtle py-2 px-1">
+                <div class="text-[11px] text-[#B88F96]">7 Days</div>
+                <div class="text-sm font-semibold tabular-nums mt-0.5">${dist7.totalKm} km</div>
+              </div>
+              <div class="surface-subtle py-2 px-1">
+                <div class="text-[11px] text-[#B88F96]">30 Days</div>
+                <div class="text-sm font-semibold tabular-nums mt-0.5">${dist30.totalKm} km</div>
+              </div>
+              <div class="surface-subtle py-2 px-1">
+                <div class="text-[11px] text-[#B88F96]">Sessions</div>
+                <div class="text-sm font-semibold tabular-nums mt-0.5">${dist30.sessions}</div>
+              </div>
+            </div>
+          </section>
+        ` : ''}
         <section class="surface-card p-4">
           <h2 class="text-sm font-semibold text-[#FDF5F4] mb-3">Personalised Suggestions</h2>
           <div class="space-y-2.5">
@@ -6196,17 +6754,19 @@
       const showSupps = isSupplementsEnabled();
       const ins = computeInsights(ui.insightsRange);
       const chartRows = ins.rows.slice(-14);
-      const maxCal = Math.max(1500, ...chartRows.map(r => Math.max(r.consumed, r.limit)));
+      const maxCal = Math.max(1500, ...chartRows.map(r => Math.max(0, Number(r.consumed) || 0, Number(r.limit) || 0)));
       const cw = 340, ch = 128;
       const barW = Math.max(10, Math.floor((cw - 24) / Math.max(1, chartRows.length)) - 6);
 
       const calBarsSvg = chartRows.length === 0 ? '' : `
         <svg viewBox="0 0 ${cw} ${ch + 20}" class="w-full h-36">
           ${chartRows.map((r, i) => {
+            const safeConsumed = Math.max(0, Number(r.consumed) || 0);
+            const safeLimit = Math.max(0, Number(r.limit) || 0);
             const x = 14 + i * ((cw - 28) / Math.max(1, chartRows.length));
-            const hVal = Math.max(3, (r.consumed / maxCal) * (ch - 20));
-            const limY = ch - ((r.limit / maxCal) * (ch - 20));
-            const barColor = r.consumed === 0 ? 'rgba(255,220,215,0.12)' : r.consumed > r.limit ? '#E86F7A' : '#F0B6B8';
+            const hVal = Math.max(3, Math.min(ch - 8, (safeConsumed / maxCal) * (ch - 20)));
+            const limY = Math.max(4, Math.min(ch, ch - ((safeLimit / maxCal) * (ch - 20))));
+            const barColor = safeConsumed === 0 ? 'rgba(255,220,215,0.12)' : safeConsumed > safeLimit ? '#E86F7A' : '#F0B6B8';
             return `
               <rect x="${x}" y="${ch - hVal}" width="${barW}" height="${hVal}" rx="4" fill="${barColor}"></rect>
               <line x1="${x - 1}" y1="${limY}" x2="${x + barW + 1}" y2="${limY}" stroke="#FDF5F4" stroke-opacity="0.55" stroke-width="1.5" stroke-dasharray="2,2"></line>
@@ -6216,20 +6776,26 @@
         </svg>
       `;
 
-      const sleepRows = chartRows.filter(r => r.sleepH != null);
+      const sleepRows = chartRows.filter(r => r.sleepH != null && Number.isFinite(Number(r.sleepH)));
       let sleepSvg = `<p class="text-xs text-[#B88F96] py-4 text-center">Log sleep on Today tab to view trends.</p>`;
       if (sleepRows.length > 0) {
         const sw = 340, sh = 100;
+        const sVals = sleepRows.map(r => Math.max(0, Math.min(24, Number(r.sleepH))));
+        const minS = Math.min(4, ...sVals);
+        const maxS = Math.max(11, ...sVals);
+        const spanS = Math.max(1, maxS - minS);
+        const yForSleep = hVal => sh - 16 - (((Math.max(minS, Math.min(maxS, hVal)) - minS) / spanS) * (sh - 30));
+        const goal7Y = yForSleep(7);
         const stepX = sleepRows.length > 1 ? (sw - 40) / (sleepRows.length - 1) : 0;
         const pts = sleepRows.map((r, i) => ({
           x: sleepRows.length === 1 ? sw / 2 : 20 + i * stepX,
-          y: sh - 16 - (((r.sleepH - 4) / 7) * (sh - 30)),
+          y: Number(yForSleep(Number(r.sleepH)).toFixed(2)),
           d: r.dateKey.slice(8),
           p: isFemale && r.onPeriod
         }));
         sleepSvg = `
           <svg viewBox="0 0 ${sw} ${sh + 16}" class="w-full h-28">
-            <line x1="16" y1="${sh - 16 - ((3 / 7) * (sh - 30))}" x2="${sw - 16}" y2="${sh - 16 - ((3 / 7) * (sh - 30))}" stroke="rgba(184,199,224,0.3)" stroke-dasharray="3,3"></line>
+            <line x1="16" y1="${Number(goal7Y.toFixed(2))}" x2="${sw - 16}" y2="${Number(goal7Y.toFixed(2))}" stroke="rgba(184,199,224,0.3)" stroke-dasharray="3,3"></line>
             ${pts.length > 1 ? `<polyline fill="none" stroke="#B8C7E0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${pts.map(p => `${p.x},${p.y}`).join(' ')}"></polyline>` : ''}
             ${pts.map((p, idx) => `
               <circle cx="${p.x}" cy="${p.y}" r="4" fill="${p.p ? '#E86F7A' : '#B8C7E0'}"></circle>
@@ -6367,12 +6933,17 @@
         const selStackCount = (state.supplements || []).length;
         const actionBtnCols = 1 + (showDiet ? 1 : 0) + (showGym ? 1 : 0);
 
+        const subNavBar = `
+          <div class="grid ${isFemale ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.1)] rounded-xl p-1">
+            <button data-ins-sub="overview" class="py-1.5 rounded-lg text-xs font-medium ${ui.insightsSubTab === 'overview' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Overview</button>
+            <button data-ins-sub="calendar" class="py-1.5 rounded-lg text-xs font-medium ${ui.insightsSubTab === 'calendar' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Calendar</button>
+            ${isFemale ? `<button data-ins-sub="cycle" class="py-1.5 rounded-lg text-xs font-medium ${ui.insightsSubTab === 'cycle' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Cycle</button>` : ''}
+          </div>
+        `;
+
         return `
           <div class="space-y-4">
-            <div class="grid grid-cols-2 gap-1.5 bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.1)] rounded-xl p-1">
-              <button data-ins-sub="overview" class="py-1.5 rounded-lg text-xs font-medium ${ui.insightsSubTab === 'overview' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Overview</button>
-              <button data-ins-sub="calendar" class="py-1.5 rounded-lg text-xs font-medium ${ui.insightsSubTab === 'calendar' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Calendar</button>
-            </div>
+            ${subNavBar}
 
             <section class="surface-card p-4 space-y-3">
               <div class="flex items-center justify-between">
@@ -6440,7 +7011,7 @@
               </div>
 
               ${actionBtnCols > 1 ? `
-                <div class="grid grid-cols-${actionBtnCols} gap-1.5">
+                <div class="grid ${actionBtnCols === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5">
                   <button type="button" data-cal-open-tab="today" class="btn-secondary py-1.5 px-2 text-xs">Today</button>
                   ${showDiet ? `<button type="button" data-cal-open-tab="diet" class="btn-secondary py-1.5 px-2 text-xs">Diet (${(selDay.meals || []).length})</button>` : ''}
                   ${showGym ? `<button type="button" data-cal-open-tab="gym" class="btn-secondary py-1.5 px-2 text-xs">Gym (${selWorkout.byExercise.length})</button>` : ''}
@@ -6494,8 +7065,130 @@
         `;
       }
 
+      function renderInsightsCycle() {
+        const cyc = computeCycleInsights(ui.selectedDate);
+        const isMeno = cyc.view.mode === 'menopause';
+        const isPeri = cyc.view.mode === 'perimenopause';
+        const subNavBar = `
+          <div class="grid grid-cols-3 gap-1.5 bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.1)] rounded-xl p-1">
+            <button data-ins-sub="overview" class="py-1.5 rounded-lg text-xs font-medium text-[#C9A3A9]">Overview</button>
+            <button data-ins-sub="calendar" class="py-1.5 rounded-lg text-xs font-medium text-[#C9A3A9]">Calendar</button>
+            <button data-ins-sub="cycle" class="py-1.5 rounded-lg text-xs font-medium bg-[#F6DDD9] text-[#2C030B]">Cycle</button>
+          </div>
+        `;
+        const maxSym = cyc.topSymptoms.length ? Math.max(1, cyc.topSymptoms[0].count) : 1;
+        return `
+          <div class="space-y-4">
+            ${subNavBar}
+
+            <section class="surface-card p-4 space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="text-xs text-[#C9A3A9]">${isMeno ? 'Menopause Focus' : isPeri ? 'Peri-menopause Focus' : 'Current Cycle Status'}</div>
+                  <div class="text-base font-semibold text-[#FDF5F4] mt-0.5">${escapeHtml(cyc.status.label)}</div>
+                </div>
+                <span class="pill px-2.5 py-1 text-[11px] shrink-0">${escapeHtml(cyc.view.label)}</span>
+              </div>
+              <p class="text-xs text-[#B88F96]">${escapeHtml(cyc.status.sublabel || '')}</p>
+              ${!isMeno && cyc.status.nextEstDate ? `
+                <div class="grid grid-cols-2 gap-2 pt-2">
+                  <div class="surface-subtle px-3 py-2">
+                    <div class="text-[10px] text-[#B88F96]">Next est. period</div>
+                    <div class="text-xs font-semibold text-[#F0B6B8] mt-0.5">${formatPrettyDate(cyc.status.nextEstDate)}</div>
+                  </div>
+                  ${cyc.nextEst2 ? `
+                    <div class="surface-subtle px-3 py-2">
+                      <div class="text-[10px] text-[#B88F96]">Following est.</div>
+                      <div class="text-xs font-semibold text-[#DFC0C4] mt-0.5">${formatPrettyDate(cyc.nextEst2)}</div>
+                    </div>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </section>
+
+            ${!isMeno ? `
+              <section class="surface-card p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                  <h2 class="text-sm font-semibold text-[#FDF5F4]">Cycle History & Regularity</h2>
+                  <span class="text-[11px] text-[#F0B6B8]">${escapeHtml(cyc.regularityLabel)}</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-center">
+                  <div class="surface-subtle py-2 px-1">
+                    <div class="text-[10px] text-[#B88F96]">Avg Cycle</div>
+                    <div class="text-sm font-semibold tabular-nums mt-0.5">${cyc.status.avgCycleLength ? cyc.status.avgCycleLength + 'd' : '—'}</div>
+                  </div>
+                  <div class="surface-subtle py-2 px-1">
+                    <div class="text-[10px] text-[#B88F96]">Range</div>
+                    <div class="text-sm font-semibold tabular-nums mt-0.5">${cyc.minCycle != null ? `${cyc.minCycle}–${cyc.maxCycle}d` : '—'}</div>
+                  </div>
+                  <div class="surface-subtle py-2 px-1">
+                    <div class="text-[10px] text-[#B88F96]">Avg Flow</div>
+                    <div class="text-sm font-semibold tabular-nums mt-0.5">${cyc.avgPeriodDays != null ? cyc.avgPeriodDays + 'd' : '—'}</div>
+                  </div>
+                </div>
+                ${cyc.cycleRecords.length > 0 ? `
+                  <div class="space-y-1.5 pt-1">
+                    ${cyc.cycleRecords.map(cr => `
+                      <div class="surface-subtle px-3 py-2 flex items-center justify-between text-xs">
+                        <span class="text-[#FDF5F4]">${formatPrettyDate(cr.start)}</span>
+                        <span class="text-[#C9A3A9] tabular-nums">${cr.durationDays}d flow${cr.cycleLength ? ` · ${cr.cycleLength}d cycle` : ''}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : `<p class="text-xs text-[#B88F96] text-center py-2">Log period flow on Today to build your cycle history.</p>`}
+              </section>
+            ` : ''}
+
+            <section class="surface-card p-4 space-y-2.5">
+              <div>
+                <h2 class="text-sm font-semibold text-[#FDF5F4]">Top Symptoms (Last 30 Days)</h2>
+                <p class="text-xs text-[#B88F96]">${cyc.symDaysCount} day${cyc.symDaysCount === 1 ? '' : 's'} with logged symptoms</p>
+              </div>
+              ${cyc.topSymptoms.length === 0 ? `
+                <p class="text-xs text-[#B88F96] py-2">No symptoms logged in the past 30 days.</p>
+              ` : `
+                <div class="space-y-2">
+                  ${cyc.topSymptoms.map(sym => `
+                    <div>
+                      <div class="flex justify-between text-xs mb-1">
+                        <span class="text-[#FDF5F4]">${escapeHtml(sym.name)}</span>
+                        <span class="text-[#F0B6B8] tabular-nums">${sym.count}d</span>
+                      </div>
+                      <div class="h-1.5 rounded-full bg-[rgba(31,2,8,0.55)] overflow-hidden">
+                        <div class="h-full rounded-full" style="width:${Math.round((sym.count / maxSym) * 100)}%; background:#F472B6;"></div>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </section>
+
+            ${!isMeno ? `
+              <section class="surface-card p-4 space-y-2.5">
+                <div>
+                  <h2 class="text-sm font-semibold text-[#FDF5F4]">Phase Body Patterns</h2>
+                  <p class="text-xs text-[#B88F96]">Follicular vs Luteal & Period (last 60 days)</p>
+                </div>
+                ${cyc.phasePatterns.length === 0 ? `
+                  <p class="text-xs text-[#B88F96] py-2">Keep logging daily across a full cycle to uncover weight, mood, and training patterns.</p>
+                ` : cyc.phasePatterns.map(p => `
+                  <div class="surface-subtle p-3">
+                    <div class="text-xs text-[#F0B6B8] font-medium mb-0.5">${escapeHtml(p.tag)}</div>
+                    <div class="text-xs font-semibold text-[#FDF5F4]">${escapeHtml(p.headline)}</div>
+                    <p class="text-xs text-[#C9A3A9] mt-1">${escapeHtml(p.detail)}</p>
+                  </div>
+                `).join('')}
+              </section>
+            ` : ''}
+          </div>
+        `;
+      }
+
       if (ui.insightsSubTab === 'calendar') {
         return renderInsightsCalendar();
+      }
+      if (ui.insightsSubTab === 'cycle' && isFemale) {
+        return renderInsightsCycle();
       }
 
       const rCirc = 2 * Math.PI * 26;
@@ -6503,9 +7196,10 @@
 
       return `
         <div class="space-y-4">
-          <div class="grid grid-cols-2 gap-1.5 bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.1)] rounded-xl p-1">
-            <button data-ins-sub="overview" class="py-1.5 rounded-lg text-xs font-medium ${ui.insightsSubTab === 'overview' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Overview</button>
+          <div class="grid ${isFemale ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.1)] rounded-xl p-1">
+            <button data-ins-sub="overview" class="py-1.5 rounded-lg text-xs font-medium ${ui.insightsSubTab !== 'calendar' && !(ui.insightsSubTab === 'cycle' && isFemale) ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Overview</button>
             <button data-ins-sub="calendar" class="py-1.5 rounded-lg text-xs font-medium ${ui.insightsSubTab === 'calendar' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Calendar</button>
+            ${isFemale ? `<button data-ins-sub="cycle" class="py-1.5 rounded-lg text-xs font-medium ${ui.insightsSubTab === 'cycle' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Cycle</button>` : ''}
           </div>
 
           <div class="grid grid-cols-3 gap-1.5 bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.1)] rounded-xl p-1">
@@ -6565,7 +7259,7 @@
             <div class="surface-card p-3.5">
               <div class="text-xs text-[#C9A3A9]">Hydration</div>
               <div class="text-xl font-semibold tabular-nums mt-1">${ins.avgWaterL} <span class="text-xs font-normal text-[#B88F96]">L/day</span></div>
-              <div class="text-xs text-[#B8C7E0] mt-1">${ins.waterHitDays}/${ins.loggedWaterCount || 0} days at 2L+</div>
+              <div class="text-xs text-[#B8C7E0] mt-1">${ins.waterHitDays}/${ins.loggedWaterCount || 0} days at ${ins.waterGoalL}L+</div>
             </div>
             <div class="surface-card p-3.5">
               <div class="text-xs text-[#C9A3A9]">Avg Sleep</div>
@@ -6576,7 +7270,14 @@
               <div class="surface-card p-3.5">
                 <div class="text-xs text-[#C9A3A9]">Active Sessions</div>
                 <div class="text-xl font-semibold tabular-nums mt-1">${ins.workoutCount} <span class="text-xs font-normal text-[#B88F96]">session${ins.workoutCount === 1 ? '' : 's'}</span></div>
-                <div class="text-xs text-[#9BD1AE] mt-1">${ins.totalBurn} kcal burnt</div>
+                <div class="text-xs text-[#9BD1AE] mt-1">${ins.totalBurn} kcal burnt${ins.totalDistanceKm > 0 ? ` · ${ins.totalDistanceKm} km` : ''}</div>
+              </div>
+            ` : ''}
+            ${isStepsEnabled() ? `
+              <div class="surface-card p-3.5">
+                <div class="text-xs text-[#C9A3A9]">Avg Steps</div>
+                <div class="text-xl font-semibold tabular-nums mt-1">${ins.avgSteps ? ins.avgSteps.toLocaleString() : '—'}</div>
+                <div class="text-xs text-[#38BDF8] mt-1">${ins.stepGoalHitDays}/${ins.loggedStepsCount || 0} hit ${Math.round((ins.stepGoal || 10000) / 1000)}k</div>
               </div>
             ` : ''}
             ${showSupps ? `
@@ -6592,6 +7293,18 @@
               <div class="text-xs text-[#DFC0C4] mt-1">${ins.weightDelta != null ? (Number(ins.weightDelta) > 0 ? `+${ins.weightDelta} kg` : `${ins.weightDelta} kg`) + ' in period' : 'Log more days'}</div>
             </div>
           </div>
+
+          ${ins.safetyNotices && ins.safetyNotices.length > 0 ? `
+            <section class="surface-card p-4 border border-[rgba(240,182,184,0.28)] space-y-2">
+              <div class="text-xs font-semibold text-[#F0B6B8]">Wellness & Data Check-in</div>
+              ${ins.safetyNotices.map(sn => `
+                <div class="surface-subtle p-3">
+                  <div class="text-xs font-semibold text-[#FDF5F4]">${escapeHtml(sn.tag)}</div>
+                  <p class="text-xs text-[#DFC0C4] mt-1">${escapeHtml(sn.body)}</p>
+                </div>
+              `).join('')}
+            </section>
+          ` : ''}
 
           <section class="surface-card p-4">
             <h2 class="text-sm font-semibold text-[#FDF5F4] mb-1">Trends & Correlations</h2>
@@ -6739,12 +7452,36 @@
                     <span class="text-[#DFC0C4]">Daily Supplements check-in</span>
                     <input id="input-onetime-supp" type="checkbox" ${state.user.showSupplements === true ? 'checked' : ''} class="accent-[var(--accent)]" />
                   </label>
-                  ${state.user.gender !== 'male' ? `
-                    <label class="flex items-center justify-between text-xs">
-                      <span class="text-[#DFC0C4]">Period & Cycle Tracking</span>
-                      <input id="input-onetime-cycle" type="checkbox" ${state.user.showCycleSection !== false ? 'checked' : ''} class="accent-[var(--accent)]" />
-                    </label>
-                  ` : ''}
+                  <label class="flex items-center justify-between text-xs">
+                    <span class="text-[#DFC0C4]">Daily Step Count tracker</span>
+                    <input id="input-onetime-steps" type="checkbox" ${state.user.showSteps === true ? 'checked' : ''} class="accent-[var(--accent)]" />
+                  </label>
+                  ${state.user.gender !== 'male' ? (() => {
+                    const activeSetupCycle = (state.user.cycleViewMode && state.user.cycleViewMode !== 'auto')
+                      ? state.user.cycleViewMode
+                      : getEffectiveCycleView().mode;
+                    return `
+                    <div class="space-y-2 pt-1">
+                      <label class="flex items-center justify-between text-xs">
+                        <span class="text-[#DFC0C4]">Period & Cycle Tracking</span>
+                        <input id="input-onetime-cycle" type="checkbox" ${state.user.showCycleSection !== false ? 'checked' : ''} class="accent-[var(--accent)]" />
+                      </label>
+                      <div id="onetime-cycle-mode-wrap" class="${state.user.showCycleSection === false ? 'hidden' : ''}">
+                        <div class="text-[11px] text-[#B88F96] mb-1.5">Choose your tracking view (changeable anytime in Settings)</div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                          ${[
+                            { id: 'period_bc', label: 'Period + Birth Control' },
+                            { id: 'period', label: 'Period Only' },
+                            { id: 'perimenopause', label: 'Peri-menopause' },
+                            { id: 'menopause', label: 'Menopause' }
+                          ].map(m => `
+                            <button type="button" data-onetime-cycle-mode="${m.id}" class="pill py-1.5 px-2 text-[11px] text-center ${activeSetupCycle === m.id ? 'active' : ''}">${m.label}</button>
+                          `).join('')}
+                        </div>
+                      </div>
+                    </div>
+                    `;
+                  })() : ''}
                 </div>
                 <button type="submit" class="btn-primary w-full py-3 text-sm">Save & Continue</button>
               </form>
@@ -7458,7 +8195,7 @@
                   })()}
                   <div>
                     <label class="block text-xs text-[#C9A3A9] mb-1">Daily Water Goal (ml)</label>
-                    <input id="set-water" type="number" min="500" max="5000" step="250" value="${state.user.waterGoalMl || 2000}" class="input-field w-full px-3 py-2 text-sm tabular-nums" required />
+                    <input id="set-water" type="number" min="250" max="8000" step="50" value="${state.user.waterGoalMl || 2000}" class="input-field w-full px-3 py-2 text-sm tabular-nums" required />
                   </div>
                   ${(isDietEnabled() && isGymEnabled()) ? `
                     <label class="flex items-center justify-between surface-subtle px-3 py-2.5 text-xs">
@@ -7491,6 +8228,18 @@
                         <p class="text-[10px] text-[#B88F96]">Off by default — turn on for a lightweight Today check-in without extra tabs.</p>
                       `}
                     </div>
+                    <div class="space-y-1.5">
+                      <label class="flex items-center justify-between text-xs">
+                        <span class="text-[#DFC0C4]">Daily Step Count tracker</span>
+                        <input id="set-show-steps" type="checkbox" ${isStepsEnabled() ? 'checked' : ''} class="accent-[var(--accent)]" />
+                      </label>
+                      ${isStepsEnabled() ? `
+                        <div class="flex items-center justify-between gap-2 text-xs">
+                          <span class="text-[11px] text-[#C9A3A9]">Daily step goal</span>
+                          <input id="set-step-goal" type="number" min="1000" max="50000" step="500" value="${state.user.stepGoal || 10000}" class="input-field w-24 px-2 py-1 text-xs text-center tabular-nums" />
+                        </div>
+                      ` : ''}
+                    </div>
                     ${state.user.gender !== 'male' ? `
                       <div class="pt-2 border-t border-[rgba(255,220,215,0.08)] space-y-2.5">
                         <label class="flex items-center justify-between text-xs">
@@ -7503,7 +8252,7 @@
                             <div class="flex flex-wrap gap-1.5">
                               ${[
                                 { id: 'auto', label: 'Auto (Age)' },
-                                { id: 'period_bc', label: 'Period + BC' },
+                                { id: 'period_bc', label: 'Period + Birth Control' },
                                 { id: 'period', label: 'Period Only' },
                                 { id: 'perimenopause', label: 'Peri-menopause' },
                                 { id: 'menopause', label: 'Menopause' }
@@ -7799,7 +8548,8 @@
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
 
     // =========================================================================
@@ -7871,7 +8621,7 @@
         ${renderBottomNav()}
         ${renderModal()}
         ${ui.toast ? `
-          <div class="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-medium shadow-lg fade-in" style="background:#F6DDD9; color:#2C030B;">
+          <div class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-medium shadow-lg fade-in pointer-events-none whitespace-nowrap" style="background:#F6DDD9; color:#2C030B;">
             ${escapeHtml(ui.toast)}
           </div>
         ` : ''}
@@ -8130,19 +8880,35 @@
       const wInput = document.getElementById('input-today-weight');
       if (wInput) wInput.onchange = () => {
         const val = parseFloat(wInput.value);
-        if (!isNaN(val) && val > 20) { ensureDay(ui.selectedDate).weightKg = Number(val.toFixed(1)); saveState(); render(); }
+        if (!isNaN(val) && val >= 20 && val <= 300) {
+          ensureDay(ui.selectedDate).weightKg = Number(val.toFixed(1));
+          saveState();
+          render();
+        } else if (!isNaN(val)) {
+          showToast('Enter a valid weight between 20 and 300 kg');
+          render();
+        }
       };
       const wDec = document.getElementById('btn-weight-dec');
-      if (wDec) wDec.onclick = () => { ensureDay(ui.selectedDate).weightKg = Number(Math.max(25, getEffectiveWeight(ui.selectedDate).weightKg - 0.1).toFixed(1)); saveState(); render(); };
+      if (wDec) wDec.onclick = () => { ensureDay(ui.selectedDate).weightKg = Number(Math.max(20, getEffectiveWeight(ui.selectedDate).weightKg - 0.1).toFixed(1)); saveState(); render(); };
       const wInc = document.getElementById('btn-weight-inc');
-      if (wInc) wInc.onclick = () => { ensureDay(ui.selectedDate).weightKg = Number((getEffectiveWeight(ui.selectedDate).weightKg + 0.1).toFixed(1)); saveState(); render(); };
+      if (wInc) wInc.onclick = () => { ensureDay(ui.selectedDate).weightKg = Number(Math.min(300, getEffectiveWeight(ui.selectedDate).weightKg + 0.1).toFixed(1)); saveState(); render(); };
 
       const waterDec = document.getElementById('btn-water-dec');
       if (waterDec) waterDec.onclick = () => { const d = ensureDay(ui.selectedDate); d.waterMl = Math.max(0, (d.waterMl || 0) - 250); saveState(); render(); };
       const water250 = document.getElementById('btn-water-inc250');
-      if (water250) water250.onclick = () => { const d = ensureDay(ui.selectedDate); d.waterMl = (d.waterMl || 0) + 250; saveState(); render(); };
+      if (water250) water250.onclick = () => { const d = ensureDay(ui.selectedDate); d.waterMl = Math.min(15000, (d.waterMl || 0) + 250); saveState(); render(); };
       const water500 = document.getElementById('btn-water-inc500');
-      if (water500) water500.onclick = () => { const d = ensureDay(ui.selectedDate); d.waterMl = (d.waterMl || 0) + 500; saveState(); render(); };
+      if (water500) water500.onclick = () => { const d = ensureDay(ui.selectedDate); d.waterMl = Math.min(15000, (d.waterMl || 0) + 500); saveState(); render(); };
+      const waterInp = document.getElementById('input-today-water');
+      if (waterInp) waterInp.onchange = () => { const v = parseInt(waterInp.value, 10); ensureDay(ui.selectedDate).waterMl = (!isNaN(v) && v >= 0) ? Math.min(15000, v) : 0; saveState(); render(); };
+
+      const steps1k = document.getElementById('btn-steps-inc1k');
+      if (steps1k) steps1k.onclick = () => { const d = ensureDay(ui.selectedDate); d.steps = Math.min(200000, (d.steps || 0) + 1000); saveState(); render(); };
+      const steps2k = document.getElementById('btn-steps-inc2k');
+      if (steps2k) steps2k.onclick = () => { const d = ensureDay(ui.selectedDate); d.steps = Math.min(200000, (d.steps || 0) + 2000); saveState(); render(); };
+      const stepsInp = document.getElementById('input-today-steps');
+      if (stepsInp) stepsInp.onchange = () => { const v = parseInt(stepsInp.value, 10); ensureDay(ui.selectedDate).steps = (!isNaN(v) && v >= 0) ? Math.min(200000, v) : null; saveState(); render(); };
 
       const manageSuppsBtn = document.getElementById('btn-manage-supps');
       if (manageSuppsBtn) manageSuppsBtn.onclick = () => { ui.modal = 'supplements'; ui.suppQuery = ''; render(); };
@@ -8188,18 +8954,6 @@
           const sym = btn.dataset.symptom;
           if (day.symptoms.includes(sym)) day.symptoms = day.symptoms.filter(s => s !== sym);
           else day.symptoms.push(sym);
-          saveState();
-          render();
-        };
-      });
-
-      document.querySelectorAll('[data-cycle-mode]').forEach(btn => {
-        btn.onclick = () => {
-          const mode = btn.dataset.cycleMode;
-          state.user.cycleViewMode = mode;
-          if (!state.user.birthControl) state.user.birthControl = defaultBirthControlConfig();
-          if (mode === 'period_bc') state.user.birthControl.enabled = true;
-          else state.user.birthControl.enabled = false;
           saveState();
           render();
         };
@@ -8360,6 +9114,13 @@
       document.querySelectorAll('[data-del-meal]').forEach(btn => {
         btn.onclick = () => deleteMealItem(btn.dataset.delMeal);
       });
+      const copyYestBtn = document.getElementById('btn-copy-yesterday-meals');
+      if (copyYestBtn) {
+        copyYestBtn.onclick = () => {
+          const n = copyMealsFromYesterday(ui.selectedDate);
+          if (n > 0) { saveState(); showToast(`Copied ${n} meal${n === 1 ? '' : 's'} from yesterday`); render(); }
+        };
+      }
 
       // RECIPES PANEL
       const newRecBtn = document.getElementById('btn-new-recipe');
@@ -8385,7 +9146,14 @@
 
       // GYM TAB
       document.querySelectorAll('[data-gym-sub]').forEach(btn => {
-        btn.onclick = () => { ui.gymSubTab = btn.dataset.gymSub; render(); };
+        btn.onclick = () => {
+          ui.gymSubTab = btn.dataset.gymSub;
+          if (ui.gymSubTab === 'session' || ui.gymSubTab === 'outside') {
+            state.user.defaultGymSubTab = ui.gymSubTab;
+            saveState();
+          }
+          render();
+        };
       });
       const toggleDiff = document.getElementById('btn-toggle-diff');
       if (toggleDiff) toggleDiff.onclick = () => { ui.showDifficulty = !ui.showDifficulty; render(); };
@@ -8785,6 +9553,22 @@
           updateOneTimeCalorieSuggestion(true);
         };
       });
+      document.querySelectorAll('[data-onetime-cycle-mode]').forEach(btn => {
+        btn.onclick = () => {
+          const mode = btn.dataset.onetimeCycleMode;
+          state.user.cycleViewMode = mode;
+          if (!state.user.birthControl) state.user.birthControl = defaultBirthControlConfig();
+          state.user.birthControl.enabled = (mode === 'period_bc');
+          document.querySelectorAll('[data-onetime-cycle-mode]').forEach(b => b.classList.toggle('active', b.dataset.onetimeCycleMode === mode));
+        };
+      });
+      const onetimeCycChk = document.getElementById('input-onetime-cycle');
+      if (onetimeCycChk) {
+        onetimeCycChk.addEventListener('change', () => {
+          const wrap = document.getElementById('onetime-cycle-mode-wrap');
+          if (wrap) wrap.classList.toggle('hidden', !onetimeCycChk.checked);
+        });
+      }
       const onetimeUseSugBtn = document.getElementById('btn-onetime-use-sug');
       if (onetimeUseSugBtn) onetimeUseSugBtn.onclick = () => updateOneTimeCalorieSuggestion(true);
       ['input-onetime-height', 'input-onetime-weight', 'input-onetime-age', 'input-onetime-birthday'].forEach(id => {
@@ -8823,6 +9607,8 @@
           if (gymChk) state.user.showGymTab = gymChk.checked;
           const suppChk = document.getElementById('input-onetime-supp');
           if (suppChk) state.user.showSupplements = suppChk.checked;
+          const stepsChk = document.getElementById('input-onetime-steps');
+          if (stepsChk) state.user.showSteps = stepsChk.checked;
           const cycChk = document.getElementById('input-onetime-cycle');
           if (cycChk) {
             state.user.showCycleSection = cycChk.checked;
@@ -9047,7 +9833,26 @@
           let count = 0;
           ui.modalData.items.forEach(it => {
             if (it.type !== 'composite' && it.selected) {
-              day.meals.push({ id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), mealType: ui.mealTypeSelected, name: it.name, meta: it.meta || '', kcal: Math.round(it.kcal || 0), p: Number((it.p || 0).toFixed(1)), c: Number((it.c || 0).toFixed(1)), f: Number((it.f || 0).toFixed(1)), sugarSavedKcal: it.sugarSavedKcal || 0 });
+              const kVal = Math.max(0, Math.min(25000, Math.round(Number(it.kcal) || 0)));
+              const pVal = Math.max(0, Math.min(2500, Number((Number(it.p) || 0).toFixed(1))));
+              const cVal = Math.max(0, Math.min(2500, Number((Number(it.c) || 0).toFixed(1))));
+              const fVal = Math.max(0, Math.min(2500, Number((Number(it.f) || 0).toFixed(1))));
+              day.meals.push({
+                id: 'm_' + Date.now() + '_' + count + '_' + Math.random().toString(36).slice(2, 6),
+                mealType: ui.mealTypeSelected,
+                name: it.name,
+                meta: it.meta || '',
+                baseKcal: kVal,
+                baseP: pVal,
+                baseC: cVal,
+                baseF: fVal,
+                multiplier: 1,
+                kcal: kVal,
+                p: pVal,
+                c: cVal,
+                f: fVal,
+                sugarSavedKcal: it.sugarSavedKcal || 0
+              });
               count++;
             }
           });
@@ -9061,7 +9866,14 @@
       if (estForm) {
         estForm.onsubmit = e => {
           e.preventDefault();
-          const item = { name: document.getElementById('est-name').value.trim(), meta: ui.modalData.source || 'Estimated', kcal: parseFloat(document.getElementById('est-kcal').value) || 0, p: parseFloat(document.getElementById('est-p').value) || 0, c: parseFloat(document.getElementById('est-c').value) || 0, f: parseFloat(document.getElementById('est-f').value) || 0 };
+          const item = {
+            name: document.getElementById('est-name').value.trim() || 'Food Item',
+            meta: ui.modalData.source || 'Estimated',
+            kcal: Math.max(0, Math.min(25000, parseFloat(document.getElementById('est-kcal').value) || 0)),
+            p: Math.max(0, Math.min(2500, parseFloat(document.getElementById('est-p').value) || 0)),
+            c: Math.max(0, Math.min(2500, parseFloat(document.getElementById('est-c').value) || 0)),
+            f: Math.max(0, Math.min(2500, parseFloat(document.getElementById('est-f').value) || 0))
+          };
           ui.modal = null; ui.modalData = null; ui.foodQuery = '';
           logMealItem(item);
         };
@@ -9093,12 +9905,12 @@
         csfForm.onsubmit = e => {
           e.preventDefault();
           const item = {
-            name: document.getElementById('csf-name').value.trim(),
+            name: document.getElementById('csf-name').value.trim() || 'Custom Item',
             meta: 'Custom entry',
-            kcal: parseFloat(document.getElementById('csf-kcal').value) || 0,
-            p: parseFloat(document.getElementById('csf-p').value) || 0,
-            c: parseFloat(document.getElementById('csf-c').value) || 0,
-            f: parseFloat(document.getElementById('csf-f').value) || 0
+            kcal: Math.max(0, Math.min(25000, parseFloat(document.getElementById('csf-kcal').value) || 0)),
+            p: Math.max(0, Math.min(2500, parseFloat(document.getElementById('csf-p').value) || 0)),
+            c: Math.max(0, Math.min(2500, parseFloat(document.getElementById('csf-c').value) || 0)),
+            f: Math.max(0, Math.min(2500, parseFloat(document.getElementById('csf-f').value) || 0))
           };
           ui.modal = null; ui.modalData = null; ui.foodQuery = '';
           logMealItem(item);
@@ -9115,9 +9927,17 @@
       if (limitForm) {
         limitForm.onsubmit = e => {
           e.preventDefault();
-          const val = parseInt(document.getElementById('input-daily-limit').value, 10);
+          const rawVal = parseInt(document.getElementById('input-daily-limit').value, 10);
           const setDef = document.getElementById('chk-set-default-limit').checked;
-          if (val >= 800) { ensureDay(ui.selectedDate).calorieLimit = val; if (setDef) state.user.defaultCalorieLimit = val; saveState(); ui.modal = null; showToast(`Daily limit set to ${val} kcal`); render(); }
+          if (!isNaN(rawVal) && rawVal >= 800 && rawVal <= 10000) {
+            const safeFloor = state.user.gender === 'male' ? 1500 : 1200;
+            ensureDay(ui.selectedDate).calorieLimit = rawVal;
+            if (setDef) state.user.defaultCalorieLimit = Math.max(safeFloor, rawVal);
+            saveState();
+            ui.modal = null;
+            showToast(rawVal < safeFloor ? `Limit set to ${rawVal} kcal (note: <${safeFloor} kcal is below general adult reference floors)` : `Daily limit set to ${rawVal} kcal`);
+            render();
+          }
         };
       }
 
@@ -9216,20 +10036,31 @@
           const ageInp = document.getElementById('set-age');
           const bdayVal = bdayInp ? bdayInp.value.trim() : '';
           const ageVal = ageInp ? parseInt(ageInp.value, 10) : NaN;
-          if (bdayVal && /^\d{4}-\d{2}-\d{2}$/.test(bdayVal)) {
+          if (bdayVal && isValidDateKey(bdayVal)) {
             state.user.birthday = bdayVal;
             state.user.ageYears = getUserAge();
           } else {
             state.user.birthday = null;
             state.user.ageYears = (!isNaN(ageVal) && ageVal >= 12 && ageVal <= 110) ? ageVal : null;
           }
-          state.user.heightCm = parseInt(document.getElementById('set-height').value, 10) || 162;
+          const rawH = parseInt(document.getElementById('set-height').value, 10);
+          state.user.heightCm = (!isNaN(rawH) && rawH >= 110 && rawH <= 230) ? rawH : (state.user.heightCm || (state.user.gender === 'male' ? 174 : 162));
+          const safeFloor = state.user.gender === 'male' ? 1500 : 1200;
           const setLimInp = document.getElementById('set-limit');
-          if (setLimInp) state.user.defaultCalorieLimit = parseInt(setLimInp.value, 10) || 1200;
+          if (setLimInp) {
+            const rawLim = parseInt(setLimInp.value, 10);
+            state.user.defaultCalorieLimit = !isNaN(rawLim) ? Math.max(safeFloor, Math.min(10000, rawLim)) : safeFloor;
+          }
           const setProtInp = document.getElementById('set-protein');
-          if (setProtInp) state.user.proteinTargetG = parseInt(setProtInp.value, 10) || 75;
+          if (setProtInp) {
+            const rawP = parseInt(setProtInp.value, 10);
+            state.user.proteinTargetG = !isNaN(rawP) ? Math.max(30, Math.min(400, rawP)) : (state.user.gender === 'male' ? 110 : 75);
+          }
           const setWaterInp = document.getElementById('set-water');
-          if (setWaterInp) state.user.waterGoalMl = parseInt(setWaterInp.value, 10) || 2000;
+          if (setWaterInp) {
+            const rawW = parseInt(setWaterInp.value, 10);
+            state.user.waterGoalMl = !isNaN(rawW) ? Math.max(500, Math.min(10000, rawW)) : 2000;
+          }
           const setAutoBurnChk = document.getElementById('set-auto-burn');
           if (setAutoBurnChk) state.user.autoAddWorkoutBurn = setAutoBurnChk.checked;
           const setDietChk = document.getElementById('set-show-diet');
@@ -9238,6 +10069,13 @@
           if (setGymChk) state.user.showGymTab = setGymChk.checked;
           const setSuppChk = document.getElementById('set-show-supps');
           if (setSuppChk) state.user.showSupplements = setSuppChk.checked;
+          const setStepsChk = document.getElementById('set-show-steps');
+          if (setStepsChk) state.user.showSteps = setStepsChk.checked;
+          const setStepGoalInp = document.getElementById('set-step-goal');
+          if (setStepGoalInp) {
+            const sg = parseInt(setStepGoalInp.value, 10);
+            if (sg >= 1000 && sg <= 50000) state.user.stepGoal = sg;
+          }
           const showCycChk = document.getElementById('set-show-cycle');
           if (showCycChk) state.user.showCycleSection = showCycChk.checked;
           const bcChk = document.getElementById('set-bc-enabled');
@@ -9276,6 +10114,14 @@
       if (setSuppLiveChk) {
         setSuppLiveChk.onchange = () => {
           state.user.showSupplements = setSuppLiveChk.checked;
+          saveState();
+          render();
+        };
+      }
+      const setStepsLiveChk = document.getElementById('set-show-steps');
+      if (setStepsLiveChk) {
+        setStepsLiveChk.onchange = () => {
+          state.user.showSteps = setStepsLiveChk.checked;
           saveState();
           render();
         };
