@@ -8,6 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Clevera — Daily Health</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -2464,37 +2467,38 @@
       };
     }
 
-    function loadState() {
+    function normalizeState(parsed) {
       const defBC = defaultBirthControlConfig();
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.user) {
-            if (!parsed.recipes) parsed.recipes = JSON.parse(JSON.stringify(DEFAULT_RECIPES));
-            if (!parsed.user.gender) parsed.user.gender = 'female';
-            if (parsed.user.birthday === undefined) parsed.user.birthday = null;
-            if (parsed.user.ageYears === undefined) parsed.user.ageYears = null;
-            if (!parsed.user.cycleViewMode) parsed.user.cycleViewMode = 'auto';
-            if (parsed.user.showCycleSection === undefined) parsed.user.showCycleSection = true;
-            if (parsed.user.showDietTab === undefined) parsed.user.showDietTab = true;
-            if (parsed.user.showGymTab === undefined) parsed.user.showGymTab = true;
-            if (parsed.user.showSupplements === undefined) parsed.user.showSupplements = false;
-            if (!parsed.supplements) parsed.supplements = [];
-            if (!parsed.user.sessionRestSec) parsed.user.sessionRestSec = 90;
-            if (!parsed.user.restPresets || !parsed.user.restPresets.length) parsed.user.restPresets = [60, 90, 120];
-            if (!parsed.user.theme) parsed.user.theme = 'plum';
-            if (!parsed.user.proteinTargetG) parsed.user.proteinTargetG = parsed.user.gender === 'male' ? 110 : 75;
-            if (!parsed.user.waterGoalMl) parsed.user.waterGoalMl = 2000;
-            parsed.user.birthControl = { ...defBC, ...(parsed.user.birthControl || {}) };
-            if (!parsed.splits || !parsed.splits.length) parsed.splits = JSON.parse(JSON.stringify(DEFAULT_SPLITS));
-            return parsed;
-          }
-        }
-      } catch (e) {}
+      if (!parsed || !parsed.user) return null;
+      if (!parsed.recipes) parsed.recipes = JSON.parse(JSON.stringify(DEFAULT_RECIPES));
+      if (!parsed.user.gender) parsed.user.gender = 'female';
+      if (parsed.user.birthday === undefined) parsed.user.birthday = null;
+      if (parsed.user.ageYears === undefined) parsed.user.ageYears = null;
+      if (!parsed.user.cycleViewMode) parsed.user.cycleViewMode = 'auto';
+      if (parsed.user.showCycleSection === undefined) parsed.user.showCycleSection = true;
+      if (parsed.user.showDietTab === undefined) parsed.user.showDietTab = true;
+      if (parsed.user.showGymTab === undefined) parsed.user.showGymTab = true;
+      if (parsed.user.showSupplements === undefined) parsed.user.showSupplements = false;
+      if (!parsed.supplements) parsed.supplements = [];
+      if (!parsed.exercises || !parsed.exercises.length) parsed.exercises = JSON.parse(JSON.stringify(DEFAULT_EXERCISES));
+      if (!parsed.splits || !parsed.splits.length) parsed.splits = JSON.parse(JSON.stringify(DEFAULT_SPLITS));
+      if (!parsed.days) parsed.days = {};
+      if (!parsed.user.sessionRestSec) parsed.user.sessionRestSec = 90;
+      if (!parsed.user.restPresets || !parsed.user.restPresets.length) parsed.user.restPresets = [60, 90, 120];
+      if (!parsed.user.theme) parsed.user.theme = 'plum';
+      if (!parsed.user.proteinTargetG) parsed.user.proteinTargetG = parsed.user.gender === 'male' ? 110 : 75;
+      if (!parsed.user.waterGoalMl) parsed.user.waterGoalMl = 2000;
+      parsed.user.birthControl = { ...defBC, ...(parsed.user.birthControl || {}) };
+      return parsed;
+    }
+
+    function createBlankStateObj() {
+      const defBC = defaultBirthControlConfig();
       return {
+        updatedAt: 0,
         user: {
           loggedIn: false,
+          uid: null,
           name: '',
           email: '',
           gender: 'female',
@@ -2524,9 +2528,139 @@
       };
     }
 
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = normalizeState(JSON.parse(raw));
+          if (parsed) return parsed;
+        }
+      } catch (e) {}
+      return createBlankStateObj();
+    }
+
+    // =========================================================================
+    // 3b. FIREBASE AUTH + FIRESTORE CLOUD SYNC
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyBDGnKuI1oobrZkAXY19LypgwR_fXeEJOo",
+      authDomain: "clevera-e0faf.firebaseapp.com",
+      projectId: "clevera-e0faf",
+      storageBucket: "clevera-e0faf.firebasestorage.app",
+      messagingSenderId: "993415877853",
+      appId: "1:993415877853:web:2d9c16bae71bbf99d57734",
+      measurementId: "G-GCX471DRSH"
+    };
+
+    let fbAuth = null;
+    let fbDb = null;
+    let cloudSyncTimer = null;
+    let cloudSyncStatus = 'local'; // 'local' | 'syncing' | 'synced' | 'error'
+
+    function initFirebase() {
+      if (fbAuth && fbDb) return true;
+      if (typeof firebase === 'undefined' || !firebase.initializeApp) return false;
+      try {
+        if (!firebase.apps || !firebase.apps.length) {
+          firebase.initializeApp(firebaseConfig);
+        }
+        fbAuth = firebase.auth();
+        fbDb = firebase.firestore();
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function getUserCloudDocRef(uid) {
+      if (!fbDb || !uid) return null;
+      return fbDb.collection('users').doc(uid).collection('appData').doc('state');
+    }
+
+    async function pushStateToCloud(forceNow) {
+      if (!fbAuth || !fbAuth.currentUser || !fbDb) return;
+      const uid = fbAuth.currentUser.uid;
+      const ref = getUserCloudDocRef(uid);
+      if (!ref) return;
+      cloudSyncStatus = 'syncing';
+      try {
+        const payload = JSON.parse(JSON.stringify(state));
+        payload.user.uid = uid;
+        payload.user.loggedIn = true;
+        payload.updatedAt = payload.updatedAt || Date.now();
+        await ref.set(payload);
+        cloudSyncStatus = 'synced';
+      } catch (e) {
+        cloudSyncStatus = 'error';
+      }
+    }
+
+    function scheduleCloudSync() {
+      if (!fbAuth || !fbAuth.currentUser || !fbDb) return;
+      cloudSyncStatus = 'syncing';
+      if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = setTimeout(() => {
+        cloudSyncTimer = null;
+        pushStateToCloud();
+      }, 850);
+    }
+
+    async function syncFromCloudForUser(fbUser, overrideName, overrideGender) {
+      const ref = getUserCloudDocRef(fbUser.uid);
+      if (!ref) return;
+      cloudSyncStatus = 'syncing';
+      try {
+        const snap = await ref.get();
+        const cloudData = snap.exists ? normalizeState(snap.data()) : null;
+        const hasLocalLogs = state && state.user && state.user.loggedIn && Object.keys(state.days || {}).length > 0 && (!state.user.uid || state.user.uid === fbUser.uid);
+
+        if (cloudData) {
+          const cloudUpdated = Number(cloudData.updatedAt || 0);
+          const localUpdated = Number((state && state.updatedAt) || 0);
+          if (hasLocalLogs && localUpdated > cloudUpdated) {
+            state.user.uid = fbUser.uid;
+            state.user.email = fbUser.email || state.user.email;
+            if (overrideName) state.user.name = overrideName;
+            state.user.loggedIn = true;
+            saveStateLocalOnly();
+            await pushStateToCloud(true);
+          } else {
+            state = cloudData;
+            state.user.uid = fbUser.uid;
+            state.user.email = fbUser.email || state.user.email;
+            state.user.loggedIn = true;
+            saveStateLocalOnly();
+            cloudSyncStatus = 'synced';
+          }
+        } else {
+          // Brand new cloud user: migrate current device logs if same/local, else create clean blank state
+          if (hasLocalLogs) {
+            state.user.uid = fbUser.uid;
+            state.user.email = fbUser.email || state.user.email;
+            if (overrideName) state.user.name = overrideName;
+            state.user.loggedIn = true;
+          } else {
+            const name = overrideName || fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'Me');
+            state = generateSeedState(name, fbUser.email || '', overrideGender || ui.loginGender || 'female', true);
+            state.user.uid = fbUser.uid;
+          }
+          saveStateLocalOnly();
+          await pushStateToCloud(true);
+        }
+      } catch (e) {
+        cloudSyncStatus = 'error';
+      }
+    }
+
+    function saveStateLocalOnly() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
     let state = loadState();
     function saveState() {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+      state.updatedAt = Date.now();
+      saveStateLocalOnly();
+      scheduleCloudSync();
     }
 
     function getUserAge(refDateKey) {
@@ -2868,6 +3002,10 @@
       foodQuery: '',
       onlineSearching: false,
       loginGender: 'female',
+      authMode: 'signin', // 'signin' | 'signup'
+      authError: '',
+      authNotice: '',
+      authLoading: false,
       suppQuery: '',
       customSuppTiming: 'Morning',
       // Modals
@@ -4705,9 +4843,10 @@
     // 8. RENDERERS
     // =========================================================================
     function renderLoginScreen() {
+      const isSignup = ui.authMode === 'signup';
       return `
         <div class="flex-1 flex flex-col justify-center px-7 py-10 fade-in">
-          <div class="mb-9">
+          <div class="mb-7">
             <div class="w-11 h-11 rounded-2xl flex items-center justify-center mb-5" style="background: rgba(246, 221, 217, 0.12); border: 1px solid rgba(246, 221, 217, 0.22);">
               <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#F6DDD9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="9"></circle>
@@ -4718,28 +4857,57 @@
             <p class="text-sm text-[#C9A3A9]">Personal daily health log.</p>
           </div>
 
-          <form id="login-form" class="space-y-4">
-            <div>
-              <label for="login-name" class="block text-xs text-[#D5B2B7] mb-1.5">Name</label>
-              <input id="login-name" type="text" placeholder="Your name" class="input-field w-full px-4 py-3 text-sm" />
+          <div class="grid grid-cols-2 gap-1.5 bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.1)] rounded-xl p-1 mb-4">
+            <button type="button" data-auth-mode="signin" class="py-2 rounded-lg text-xs font-medium ${!isSignup ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Sign in</button>
+            <button type="button" data-auth-mode="signup" class="py-2 rounded-lg text-xs font-medium ${isSignup ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">Create account</button>
+          </div>
+
+          ${ui.authError ? `
+            <div class="mb-3 px-3.5 py-2.5 rounded-xl text-xs bg-[rgba(232,111,122,0.18)] border border-[rgba(232,111,122,0.45)] text-[#FFB7BE]">
+              ${escapeHtml(ui.authError)}
             </div>
-            <div>
-              <label for="login-email" class="block text-xs text-[#D5B2B7] mb-1.5">Email or Passcode</label>
-              <input id="login-email" type="text" placeholder="you@example.com" class="input-field w-full px-4 py-3 text-sm" />
+          ` : ''}
+          ${ui.authNotice ? `
+            <div class="mb-3 px-3.5 py-2.5 rounded-xl text-xs bg-[rgba(155,209,174,0.16)] border border-[rgba(155,209,174,0.4)] text-[#BEE8CD]">
+              ${escapeHtml(ui.authNotice)}
             </div>
-            <div>
-              <label class="block text-xs text-[#D5B2B7] mb-1.5">Profile</label>
-              <div class="grid grid-cols-2 gap-2">
-                <button type="button" data-login-gender="female" class="pill py-2.5 text-xs text-center ${ui.loginGender === 'female' ? 'active' : ''}">Female</button>
-                <button type="button" data-login-gender="male" class="pill py-2.5 text-xs text-center ${ui.loginGender === 'male' ? 'active' : ''}">Male</button>
+          ` : ''}
+
+          <form id="login-form" class="space-y-3.5">
+            ${isSignup ? `
+              <div>
+                <label for="login-name" class="block text-xs text-[#D5B2B7] mb-1.5">Name</label>
+                <input id="login-name" type="text" placeholder="Your name" required class="input-field w-full px-4 py-3 text-sm" />
               </div>
-              <p class="text-xs text-[#A67980] mt-1.5">${ui.loginGender === 'female' ? 'Includes cycle tracking & calorie burn calibration.' : 'Hides cycle tracking; calibrates calorie burn for male profile.'}</p>
+            ` : ''}
+            <div>
+              <label for="login-email" class="block text-xs text-[#D5B2B7] mb-1.5">Email</label>
+              <input id="login-email" type="email" placeholder="you@example.com" required class="input-field w-full px-4 py-3 text-sm" />
             </div>
-            <button type="submit" class="btn-primary w-full py-3.5 text-sm mt-1">Sign in</button>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <label for="login-password" class="text-xs text-[#D5B2B7]">Password</label>
+                ${!isSignup ? `<button type="button" id="btn-forgot-pw" class="text-[11px] text-[#F0B6B8] underline underline-offset-2">Forgot password?</button>` : ''}
+              </div>
+              <input id="login-password" type="password" minlength="6" placeholder="${isSignup ? 'At least 6 characters' : 'Your password'}" required class="input-field w-full px-4 py-3 text-sm" />
+            </div>
+            ${isSignup ? `
+              <div>
+                <label class="block text-xs text-[#D5B2B7] mb-1.5">Profile</label>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" data-login-gender="female" class="pill py-2.5 text-xs text-center ${ui.loginGender === 'female' ? 'active' : ''}">Female</button>
+                  <button type="button" data-login-gender="male" class="pill py-2.5 text-xs text-center ${ui.loginGender === 'male' ? 'active' : ''}">Male</button>
+                </div>
+                <p class="text-xs text-[#A67980] mt-1.5">${ui.loginGender === 'female' ? 'Includes cycle tracking & calorie burn calibration.' : 'Hides cycle tracking; calibrates calorie burn for male profile.'}</p>
+              </div>
+            ` : ''}
+            <button type="submit" ${ui.authLoading ? 'disabled' : ''} class="btn-primary w-full py-3.5 text-sm mt-1 ${ui.authLoading ? 'opacity-65' : ''}">
+              ${ui.authLoading ? (isSignup ? 'Creating account…' : 'Signing in…') : (isSignup ? 'Create account' : 'Sign in')}
+            </button>
           </form>
 
           <div class="mt-6 pt-5 border-t border-[rgba(255,220,215,0.1)] flex items-center justify-between text-xs text-[#B88F96]">
-            <span>Private · Stored on device</span>
+            <button type="button" id="btn-offline-login" class="hover:text-[#FDF5F4] underline underline-offset-2">Use on this device only</button>
             <button type="button" id="btn-demo-login" class="text-[#F0B6B8] underline underline-offset-2">Try sample data</button>
           </div>
         </div>
@@ -6950,11 +7118,19 @@
               <div class="flex items-start justify-between mb-3">
                 <div>
                   <h2 class="text-base font-semibold text-[#FDF5F4]">Settings</h2>
-                  <p class="text-xs text-[#B88F96]">Signed in as ${escapeHtml(state.user.name || 'Me')}</p>
+                  <p class="text-xs text-[#B88F96]">Signed in as ${escapeHtml(state.user.name || 'Me')}${state.user.email ? ` · ${escapeHtml(state.user.email)}` : ''}</p>
                 </div>
                 <button id="btn-close-modal" class="text-[#C9A3A9] text-lg px-1">×</button>
               </div>
               <div id="modal-scroll-body" class="overflow-y-auto space-y-4 pr-1 flex-1">
+                <div class="surface-subtle px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <span class="${state.user.uid ? 'text-[#9BD1AE]' : 'text-[#C9A3A9]'}">
+                    ${state.user.uid
+                      ? (cloudSyncStatus === 'syncing' ? 'Syncing to cloud…' : cloudSyncStatus === 'error' ? 'Cloud sync paused (saved locally)' : 'Synced to Firebase cloud ✓')
+                      : 'Local device only (not synced)'}
+                  </span>
+                  ${state.user.uid ? `<button type="button" id="btn-sync-now" class="text-[11px] text-[#F0B6B8] underline shrink-0">Sync now</button>` : ''}
+                </div>
                 <div>
                   <div class="flex items-center justify-between mb-2">
                     <label class="text-xs text-[#C9A3A9]">Appearance</label>
@@ -7446,31 +7622,130 @@
       bindMainEvents();
     }
 
+    function friendlyAuthError(err) {
+      const code = (err && err.code) || '';
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        return 'Incorrect email or password. Please check and try again.';
+      }
+      if (code === 'auth/email-already-in-use') {
+        return 'An account with this email already exists — switch to Sign in.';
+      }
+      if (code === 'auth/weak-password') {
+        return 'Password must be at least 6 characters.';
+      }
+      if (code === 'auth/invalid-email') {
+        return 'Please enter a valid email address.';
+      }
+      if (code === 'auth/too-many-requests') {
+        return 'Too many attempts. Please wait a minute and try again.';
+      }
+      if (code === 'auth/network-request-failed') {
+        return 'Network error — check your internet connection or use offline mode below.';
+      }
+      return (err && err.message) ? err.message : 'Could not sign in. Please try again.';
+    }
+
     function bindLoginEvents() {
+      document.querySelectorAll('[data-auth-mode]').forEach(btn => {
+        btn.onclick = () => {
+          ui.authMode = btn.dataset.authMode;
+          ui.authError = '';
+          ui.authNotice = '';
+          render();
+        };
+      });
       document.querySelectorAll('[data-login-gender]').forEach(btn => {
         btn.onclick = () => {
           ui.loginGender = btn.dataset.loginGender;
           render();
         };
       });
+      const forgotBtn = document.getElementById('btn-forgot-pw');
+      if (forgotBtn) {
+        forgotBtn.onclick = async () => {
+          const email = ((document.getElementById('login-email') || {}).value || '').trim();
+          if (!email) {
+            ui.authError = 'Type your email above first, then tap Forgot password.';
+            ui.authNotice = '';
+            render();
+            return;
+          }
+          if (!initFirebase() || !fbAuth) {
+            ui.authError = 'Cloud login is unavailable offline.';
+            render();
+            return;
+          }
+          try {
+            await fbAuth.sendPasswordResetEmail(email);
+            ui.authError = '';
+            ui.authNotice = `Password reset email sent to ${email} (check spam too).`;
+          } catch (err) {
+            ui.authError = friendlyAuthError(err);
+            ui.authNotice = '';
+          }
+          render();
+        };
+      }
       const form = document.getElementById('login-form');
       if (form) {
-        form.addEventListener('submit', e => {
+        form.addEventListener('submit', async e => {
           e.preventDefault();
-          const name = document.getElementById('login-name').value.trim() || 'Me';
-          const email = document.getElementById('login-email').value.trim();
+          const email = ((document.getElementById('login-email') || {}).value || '').trim();
+          const password = (document.getElementById('login-password') || {}).value || '';
+          const name = ((document.getElementById('login-name') || {}).value || '').trim() || (email ? email.split('@')[0] : 'Me');
+          if (!email || !password) return;
+
+          if (!initFirebase() || !fbAuth) {
+            ui.authError = 'Could not connect to Firebase. Check your connection or tap "Use on this device only".';
+            render();
+            return;
+          }
+
+          ui.authLoading = true;
+          ui.authError = '';
+          ui.authNotice = '';
+          render();
+
+          try {
+            if (ui.authMode === 'signup') {
+              const cred = await fbAuth.createUserWithEmailAndPassword(email, password);
+              if (cred.user && name) {
+                try { await cred.user.updateProfile({ displayName: name }); } catch (_) {}
+              }
+              await syncFromCloudForUser(cred.user, name, ui.loginGender);
+            } else {
+              const cred = await fbAuth.signInWithEmailAndPassword(email, password);
+              await syncFromCloudForUser(cred.user);
+            }
+          } catch (err) {
+            ui.authError = friendlyAuthError(err);
+          } finally {
+            ui.authLoading = false;
+            render();
+          }
+        });
+      }
+      const offlineBtn = document.getElementById('btn-offline-login');
+      if (offlineBtn) {
+        offlineBtn.addEventListener('click', () => {
+          const email = ((document.getElementById('login-email') || {}).value || '').trim();
+          const name = ((document.getElementById('login-name') || {}).value || '').trim() || 'Me';
           state = generateSeedState(name, email, ui.loginGender, true);
-          saveState();
+          state.user.uid = null;
+          cloudSyncStatus = 'local';
+          saveStateLocalOnly();
           render();
         });
       }
       const demoBtn = document.getElementById('btn-demo-login');
       if (demoBtn) {
         demoBtn.addEventListener('click', () => {
-          const name = (document.getElementById('login-name') || {}).value?.trim() || 'Me';
-          const email = (document.getElementById('login-email') || {}).value?.trim() || '';
+          const name = ((document.getElementById('login-name') || {}).value || '').trim() || 'Me';
+          const email = ((document.getElementById('login-email') || {}).value || '').trim();
           state = generateSeedState(name, email, ui.loginGender, false);
-          saveState();
+          state.user.uid = null;
+          cloudSyncStatus = 'local';
+          saveStateLocalOnly();
           render();
         });
       }
@@ -8750,14 +9025,57 @@
           render();
         };
       }
+      const syncNowBtn = document.getElementById('btn-sync-now');
+      if (syncNowBtn) {
+        syncNowBtn.onclick = async () => {
+          await pushStateToCloud(true);
+          showToast(cloudSyncStatus === 'synced' ? 'Synced to cloud' : 'Sync failed — saved locally');
+          render();
+        };
+      }
       const clearBtn = document.getElementById('btn-clear-data');
       if (clearBtn) clearBtn.onclick = () => { state.days = {}; ui.modal = null; saveState(); showToast('All logs cleared'); render(); };
       const signOutBtn = document.getElementById('btn-sign-out');
-      if (signOutBtn) signOutBtn.onclick = () => { state.user.loggedIn = false; ui.modal = null; saveState(); render(); };
+      if (signOutBtn) {
+        signOutBtn.onclick = async () => {
+          if (cloudSyncTimer) {
+            clearTimeout(cloudSyncTimer);
+            cloudSyncTimer = null;
+            await pushStateToCloud(true);
+          }
+          if (fbAuth && fbAuth.currentUser) {
+            try { await fbAuth.signOut(); } catch (_) {}
+          }
+          state = createBlankStateObj();
+          cloudSyncStatus = 'local';
+          ui.modal = null;
+          ui.authError = '';
+          ui.authNotice = '';
+          saveStateLocalOnly();
+          render();
+        };
+      }
     }
 
     // Boot
     render();
+    if (initFirebase() && fbAuth) {
+      fbAuth.onAuthStateChanged(async user => {
+        if (user) {
+          await syncFromCloudForUser(user);
+          render();
+        }
+      });
+    }
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden' && cloudSyncTimer) {
+          clearTimeout(cloudSyncTimer);
+          cloudSyncTimer = null;
+          pushStateToCloud(true);
+        }
+      });
+    }
   </script>
 </body>
 </html>
