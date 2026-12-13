@@ -519,7 +519,10 @@
       { name: 'Chilli Crab (Whole Crab, ~1kg + Gravy)',            kcal: 1120,p: 78,  c: 62,  f: 62,  cat: 'meal',      tags: ['chilli crab', 'chili crab', 'crab', 'zi char', 'seafood'] },
       { name: 'Salted Egg Yolk Crab (1 serving)',                  kcal: 495, p: 30,  c: 20,  f: 33,  cat: 'meal',      tags: ['salted egg crab', 'crab', 'zi char', 'seafood'] },
       { name: 'Fried Mantou (2 pcs)',                              kcal: 240, p: 5,   c: 36,  f: 9,   cat: 'snack',     tags: ['mantou', 'fried mantou', 'zi char'] },
-      { name: 'Cereal Prawns (1 serving)',                         kcal: 390, p: 26,  c: 22,  f: 22,  cat: 'meal',      tags: ['cereal prawns', 'prawns', 'zi char', 'seafood'] },
+      { name: 'Cereal Prawn (No Rice, 1 serving)',                 kcal: 390, p: 26,  c: 22,  f: 22,  cat: 'meal',      tags: ['cereal prawn', 'cereal prawns', 'cereal prawn no rice', 'prawns', 'zi char', 'seafood'] },
+      { name: 'Cereal Prawn (No Rice, Sharing Plate)',             kcal: 680, p: 45,  c: 38,  f: 38,  cat: 'meal',      tags: ['cereal prawn', 'cereal prawns', 'cereal prawn no rice', 'zi char', 'seafood', 'sharing'] },
+      { name: 'Salted Egg Prawns (No Rice, 1 serving)',            kcal: 410, p: 25,  c: 18,  f: 27,  cat: 'meal',      tags: ['salted egg prawn', 'salted egg prawns', 'prawns', 'zi char', 'no rice'] },
+      { name: 'Butter Prawns (No Rice, 1 serving)',                kcal: 400, p: 25,  c: 16,  f: 26,  cat: 'meal',      tags: ['butter prawn', 'butter prawns', 'prawns', 'zi char', 'no rice'] },
       { name: 'Salted Egg Yolk Chicken (1 serving)',               kcal: 470, p: 26,  c: 26,  f: 29,  cat: 'meal',      tags: ['salted egg chicken', 'zi char'] },
       { name: 'Salted Egg Chicken Rice (1 plate)',                 kcal: 690, p: 29,  c: 76,  f: 30,  cat: 'meal',      tags: ['salted egg chicken rice', 'zi char'] },
       { name: 'Har Cheong Gai (Prawn Paste Chicken, 3 pcs)',       kcal: 430, p: 25,  c: 18,  f: 29,  cat: 'meal',      tags: ['har cheong gai', 'prawn paste chicken', 'zi char'] },
@@ -2144,47 +2147,76 @@
     ];
 
     // =========================================================================
-    // 2. PERSONALISED EXERCISE ROUTINE (Strict 1kg steps, cues, per-side, cardio)
+    // 2. EXERCISE LIBRARY (Clean blank slate: free weights, machines, bodyweight, cardio)
     // =========================================================================
     const DEFAULT_EXERCISES = [
-      // User's core full-body routine (in exact order)
-      { id: 'bicep-curls',     name: 'Bicep Curls',              group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 4,  defaultReps: 12, defaultSets: 3, met: 4.0, cue: '', nextNote: '', restOverride: null },
-      { id: 'hammer-curls',    name: 'Hammer Curls',             group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 4,  defaultReps: 12, defaultSets: 3, met: 4.2, cue: '', nextNote: '', restOverride: null },
-      { id: 'shoulder-press',  name: 'Shoulder Press',           group: 'Shoulders', weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 8,  defaultSets: 3, met: 4.6, cue: '', nextNote: '', restOverride: null },
-      { id: 'tricep',          name: 'Tricep Extensions',        group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 12, defaultSets: 3, met: 4.1, cue: '', nextNote: 'Try 6 kg on sets 2–3', restOverride: null },
-      { id: 'around-world',    name: 'Around the World',         group: 'Shoulders', weighted: true,  isCardio: false, perSide: false, defaultWeight: 2,  defaultReps: 12, defaultSets: 3, met: 4.2, cue: '', nextNote: 'Step up to 3 kg for 8 reps', restOverride: null },
-      { id: 'serve-platter',   name: 'Wide Serve the Platter',   group: 'Shoulders', weighted: true,  isCardio: false, perSide: false, defaultWeight: 2,  defaultReps: 12, defaultSets: 3, met: 4.0, cue: '', nextNote: '', restOverride: null },
-      { id: 'reverse-fly',     name: 'Reverse Fly',              group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 3,  defaultReps: 12, defaultSets: 3, met: 4.3, cue: '', nextNote: '', restOverride: null },
-      { id: 'chest-opener',    name: 'Chest Opener',             group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 3,  defaultReps: 12, defaultSets: 3, met: 4.1, cue: '', nextNote: 'Rated hard at 3 kg — stay steady', restOverride: null },
-      { id: 'close-grip-row',  name: 'Close Grip Row',           group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 8,  defaultReps: 8,  defaultSets: 3, met: 4.8, cue: '', nextNote: 'Check form or swap variation', restOverride: null },
-      { id: 'squats',          name: 'Squats',                   group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 8,  defaultReps: 12, defaultSets: 3, met: 5.8, cue: '10kg weight plate under heels', nextNote: '', restOverride: 90 },
-      { id: 'deadbugs',        name: 'Deadbugs',                 group: 'Core',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 20, defaultSets: 3, met: 3.9, cue: '', nextNote: '', restOverride: null },
-      { id: 'in-and-out',      name: 'In and Out',               group: 'Core',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 20, defaultSets: 3, met: 4.1, cue: '5kg on belly (or no weights L/R)', nextNote: '', restOverride: null },
-      { id: 'glute-bridge',    name: 'Glute Bridge',             group: 'Glutes',    weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 20, defaultSets: 3, met: 4.8, cue: '', nextNote: 'Try 6 kg on sets 2–3', restOverride: null },
-      { id: 'hip-abductions',  name: 'Side Lying Hip Abductions',group: 'Glutes',    weighted: true,  isCardio: false, perSide: true,  defaultWeight: 5,  defaultReps: 20, defaultSets: 2, met: 4.2, cue: '2 sets per side', nextNote: 'Consider 3×12 if time allows', restOverride: null },
-      { id: 'overhead-march',  name: 'Overhead Marches',         group: 'Core',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 20, defaultSets: 3, met: 4.3, cue: '', nextNote: '', restOverride: null },
-      { id: 'elliptical',      name: 'Elliptical',               group: 'Cardio',    weighted: false, isCardio: true,  perSide: false, defaultWeight: 0,  defaultReps: 15, defaultSets: 1, met: 6.2, cue: 'Finisher cardio', nextNote: '', restOverride: null },
-      // Extra built-in library for Push / Pull / Legs / Variations ("Show more" reveals these without re-adding!)
-      { id: 'db-chest-press',  name: 'Dumbbell Chest Press',     group: 'Chest',     weighted: true,  isCardio: false, perSide: false, defaultWeight: 6,  defaultReps: 10, defaultSets: 3, met: 4.6, cue: '', nextNote: '', restOverride: null },
-      { id: 'incline-press',   name: 'Incline DB Press',         group: 'Chest',     weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 10, defaultSets: 3, met: 4.6, cue: '', nextNote: '', restOverride: null },
-      { id: 'lateral-raise',   name: 'Lateral Raises',           group: 'Shoulders', weighted: true,  isCardio: false, perSide: false, defaultWeight: 3,  defaultReps: 12, defaultSets: 3, met: 4.1, cue: '', nextNote: '', restOverride: null },
-      { id: 'tricep-pushdown', name: 'Cable Tricep Pushdown',    group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 10, defaultReps: 12, defaultSets: 3, met: 4.1, cue: '', nextNote: '', restOverride: null },
-      { id: 'lat-pulldown',    name: 'Lat Pulldown',             group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 12, defaultSets: 3, met: 4.8, cue: '', nextNote: '', restOverride: null },
-      { id: 'seated-row',      name: 'Seated Cable Row',         group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 18, defaultReps: 12, defaultSets: 3, met: 4.8, cue: '', nextNote: '', restOverride: null },
-      { id: 'face-pull',       name: 'Face Pulls',               group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 10, defaultReps: 15, defaultSets: 3, met: 4.2, cue: '', nextNote: '', restOverride: null },
-      { id: 'rdl',             name: 'Romanian Deadlifts',       group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 12, defaultReps: 10, defaultSets: 3, met: 5.5, cue: '', nextNote: '', restOverride: null },
-      { id: 'bulgarian-split', name: 'Bulgarian Split Squats',   group: 'Legs',      weighted: true,  isCardio: false, perSide: true,  defaultWeight: 6,  defaultReps: 10, defaultSets: 3, met: 5.8, cue: '', nextNote: '', restOverride: null },
-      { id: 'leg-press',       name: 'Leg Press',                group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 40, defaultReps: 12, defaultSets: 3, met: 5.4, cue: '', nextNote: '', restOverride: null },
-      { id: 'hip-thrust',      name: 'Hip Thrusts',              group: 'Glutes',    weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 12, defaultSets: 3, met: 5.0, cue: '', nextNote: '', restOverride: null },
-      { id: 'walking-lunges',  name: 'Walking Lunges',           group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 6,  defaultReps: 12, defaultSets: 3, met: 5.5, cue: '', nextNote: '', restOverride: null },
-      { id: 'plank',           name: 'Plank (30s reps)',         group: 'Core',      weighted: false, isCardio: false, perSide: false, defaultWeight: 0,  defaultReps: 2,  defaultSets: 3, met: 3.8, cue: '', nextNote: '', restOverride: null },
-      { id: 'incline-walk',    name: 'Treadmill Incline Walk',   group: 'Cardio',    weighted: false, isCardio: true,  perSide: false, defaultWeight: 0,  defaultReps: 20, defaultSets: 1, met: 4.8, cue: '', nextNote: '', restOverride: null }
+      // Arms
+      { id: 'bicep-curls',      name: 'Bicep Curls',               group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 4,  defaultReps: 12, defaultSets: 3, met: 4.0, cue: '', nextNote: '', restOverride: null },
+      { id: 'hammer-curls',     name: 'Hammer Curls',              group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 4,  defaultReps: 12, defaultSets: 3, met: 4.2, cue: '', nextNote: '', restOverride: null },
+      { id: 'cable-bicep-curl', name: 'Cable Bicep Curl',          group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 8,  defaultReps: 12, defaultSets: 3, met: 4.0, cue: '', nextNote: '', restOverride: null },
+      { id: 'preacher-machine', name: 'Preacher Curl Machine',     group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 10, defaultReps: 12, defaultSets: 3, met: 4.0, cue: '', nextNote: '', restOverride: null },
+      { id: 'tricep',           name: 'Tricep Extensions',         group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 12, defaultSets: 3, met: 4.1, cue: '', nextNote: '', restOverride: null },
+      { id: 'tricep-pushdown',  name: 'Cable Tricep Pushdown',     group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 10, defaultReps: 12, defaultSets: 3, met: 4.1, cue: '', nextNote: '', restOverride: null },
+      { id: 'tricep-dip-mach',  name: 'Tricep Dip Machine',        group: 'Arms',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 12, defaultSets: 3, met: 4.4, cue: '', nextNote: '', restOverride: null },
+      // Shoulders
+      { id: 'shoulder-press',   name: 'Shoulder Press',            group: 'Shoulders', weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 10, defaultSets: 3, met: 4.6, cue: '', nextNote: '', restOverride: null },
+      { id: 'shoulder-machine', name: 'Shoulder Press Machine',    group: 'Shoulders', weighted: true,  isCardio: false, perSide: false, defaultWeight: 12, defaultReps: 10, defaultSets: 3, met: 4.5, cue: '', nextNote: '', restOverride: null },
+      { id: 'lateral-raise',    name: 'Lateral Raises',            group: 'Shoulders', weighted: true,  isCardio: false, perSide: false, defaultWeight: 3,  defaultReps: 12, defaultSets: 3, met: 4.1, cue: '', nextNote: '', restOverride: null },
+      { id: 'cable-lat-raise',  name: 'Cable Lateral Raise',       group: 'Shoulders', weighted: true,  isCardio: false, perSide: true,  defaultWeight: 4,  defaultReps: 12, defaultSets: 3, met: 4.1, cue: '', nextNote: '', restOverride: null },
+      { id: 'around-world',     name: 'Around the World',          group: 'Shoulders', weighted: true,  isCardio: false, perSide: false, defaultWeight: 2,  defaultReps: 12, defaultSets: 3, met: 4.2, cue: '', nextNote: '', restOverride: null },
+      { id: 'serve-platter',    name: 'Wide Serve the Platter',    group: 'Shoulders', weighted: true,  isCardio: false, perSide: false, defaultWeight: 2,  defaultReps: 12, defaultSets: 3, met: 4.0, cue: '', nextNote: '', restOverride: null },
+      // Chest
+      { id: 'bench-press',      name: 'Barbell Bench Press',       group: 'Chest',     weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 10, defaultSets: 3, met: 5.0, cue: '', nextNote: '', restOverride: null },
+      { id: 'db-chest-press',   name: 'Dumbbell Chest Press',      group: 'Chest',     weighted: true,  isCardio: false, perSide: false, defaultWeight: 6,  defaultReps: 10, defaultSets: 3, met: 4.6, cue: '', nextNote: '', restOverride: null },
+      { id: 'incline-press',    name: 'Incline DB Press',          group: 'Chest',     weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 10, defaultSets: 3, met: 4.6, cue: '', nextNote: '', restOverride: null },
+      { id: 'chest-press-mach', name: 'Chest Press Machine',       group: 'Chest',     weighted: true,  isCardio: false, perSide: false, defaultWeight: 18, defaultReps: 12, defaultSets: 3, met: 4.5, cue: '', nextNote: '', restOverride: null },
+      { id: 'pec-deck-fly',     name: 'Pec Deck / Machine Fly',    group: 'Chest',     weighted: true,  isCardio: false, perSide: false, defaultWeight: 15, defaultReps: 12, defaultSets: 3, met: 4.2, cue: '', nextNote: '', restOverride: null },
+      { id: 'push-ups',         name: 'Push-Ups',                  group: 'Chest',     weighted: false, isCardio: false, perSide: false, defaultWeight: 0,  defaultReps: 12, defaultSets: 3, met: 4.5, cue: '', nextNote: '', restOverride: null },
+      // Back
+      { id: 'lat-pulldown',     name: 'Lat Pulldown',              group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 12, defaultSets: 3, met: 4.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'seated-row',       name: 'Seated Cable Row',          group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 18, defaultReps: 12, defaultSets: 3, met: 4.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'assisted-pullup',  name: 'Assisted Pull-Up Machine',  group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 10, defaultSets: 3, met: 5.0, cue: '', nextNote: '', restOverride: null },
+      { id: 'single-arm-row',   name: 'Single-Arm DB Row',         group: 'Back',      weighted: true,  isCardio: false, perSide: true,  defaultWeight: 8,  defaultReps: 10, defaultSets: 3, met: 4.7, cue: '', nextNote: '', restOverride: null },
+      { id: 'close-grip-row',   name: 'Close Grip Row',            group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 8,  defaultReps: 10, defaultSets: 3, met: 4.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'reverse-fly',      name: 'Reverse Fly',               group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 3,  defaultReps: 12, defaultSets: 3, met: 4.3, cue: '', nextNote: '', restOverride: null },
+      { id: 'chest-opener',     name: 'Chest Opener',              group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 3,  defaultReps: 12, defaultSets: 3, met: 4.1, cue: '', nextNote: '', restOverride: null },
+      { id: 'face-pull',        name: 'Face Pulls',                group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 10, defaultReps: 15, defaultSets: 3, met: 4.2, cue: '', nextNote: '', restOverride: null },
+      { id: 'back-ext-mach',    name: 'Back Extension Machine',    group: 'Back',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 15, defaultReps: 12, defaultSets: 3, met: 4.2, cue: '', nextNote: '', restOverride: null },
+      // Legs
+      { id: 'squats',           name: 'Squats',                    group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 10, defaultReps: 12, defaultSets: 3, met: 5.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'leg-press',        name: 'Leg Press Machine',         group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 40, defaultReps: 12, defaultSets: 3, met: 5.4, cue: '', nextNote: '', restOverride: null },
+      { id: 'leg-extension',    name: 'Leg Extension Machine',     group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 12, defaultSets: 3, met: 4.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'leg-curl-mach',    name: 'Seated Leg Curl Machine',   group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 12, defaultSets: 3, met: 4.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'rdl',              name: 'Romanian Deadlifts',        group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 12, defaultReps: 10, defaultSets: 3, met: 5.5, cue: '', nextNote: '', restOverride: null },
+      { id: 'bulgarian-split',  name: 'Bulgarian Split Squats',    group: 'Legs',      weighted: true,  isCardio: false, perSide: true,  defaultWeight: 6,  defaultReps: 10, defaultSets: 3, met: 5.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'walking-lunges',   name: 'Walking Lunges',            group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 6,  defaultReps: 12, defaultSets: 3, met: 5.5, cue: '', nextNote: '', restOverride: null },
+      { id: 'calf-raise-mach',  name: 'Calf Raise Machine',        group: 'Legs',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 15, defaultSets: 3, met: 4.0, cue: '', nextNote: '', restOverride: null },
+      // Glutes
+      { id: 'hip-thrust',       name: 'Hip Thrusts',               group: 'Glutes',    weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 12, defaultSets: 3, met: 5.0, cue: '', nextNote: '', restOverride: null },
+      { id: 'glute-bridge',     name: 'Glute Bridge',              group: 'Glutes',    weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 15, defaultSets: 3, met: 4.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'hip-abduct-mach',  name: 'Hip Abduction Machine',     group: 'Glutes',    weighted: true,  isCardio: false, perSide: false, defaultWeight: 20, defaultReps: 15, defaultSets: 3, met: 4.3, cue: '', nextNote: '', restOverride: null },
+      { id: 'glute-kickback',   name: 'Glute Kickback Machine',    group: 'Glutes',    weighted: true,  isCardio: false, perSide: true,  defaultWeight: 15, defaultReps: 12, defaultSets: 3, met: 4.4, cue: '', nextNote: '', restOverride: null },
+      { id: 'hip-abductions',   name: 'Side Lying Hip Abductions', group: 'Glutes',    weighted: true,  isCardio: false, perSide: true,  defaultWeight: 5,  defaultReps: 15, defaultSets: 2, met: 4.2, cue: '', nextNote: '', restOverride: null },
+      // Core
+      { id: 'deadbugs',         name: 'Deadbugs',                  group: 'Core',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 16, defaultSets: 3, met: 3.9, cue: '', nextNote: '', restOverride: null },
+      { id: 'in-and-out',       name: 'In and Out',                group: 'Core',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 0,  defaultReps: 16, defaultSets: 3, met: 4.1, cue: '', nextNote: '', restOverride: null },
+      { id: 'overhead-march',   name: 'Overhead Marches',          group: 'Core',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 5,  defaultReps: 16, defaultSets: 3, met: 4.3, cue: '', nextNote: '', restOverride: null },
+      { id: 'cable-crunch',     name: 'Cable Crunch',              group: 'Core',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 15, defaultReps: 15, defaultSets: 3, met: 4.0, cue: '', nextNote: '', restOverride: null },
+      { id: 'ab-crunch-mach',   name: 'Ab Crunch Machine',         group: 'Core',      weighted: true,  isCardio: false, perSide: false, defaultWeight: 15, defaultReps: 15, defaultSets: 3, met: 4.0, cue: '', nextNote: '', restOverride: null },
+      { id: 'hanging-knee',     name: 'Hanging Knee Raises',       group: 'Core',      weighted: false, isCardio: false, perSide: false, defaultWeight: 0,  defaultReps: 12, defaultSets: 3, met: 4.4, cue: '', nextNote: '', restOverride: null },
+      { id: 'plank',            name: 'Plank (30s reps)',          group: 'Core',      weighted: false, isCardio: false, perSide: false, defaultWeight: 0,  defaultReps: 2,  defaultSets: 3, met: 3.8, cue: '', nextNote: '', restOverride: null },
+      // Cardio
+      { id: 'incline-walk',     name: 'Treadmill Incline Walk',    group: 'Cardio',    weighted: false, isCardio: true,  perSide: false, defaultWeight: 0,  defaultReps: 20, defaultSets: 1, met: 4.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'elliptical',       name: 'Elliptical',                group: 'Cardio',    weighted: false, isCardio: true,  perSide: false, defaultWeight: 0,  defaultReps: 15, defaultSets: 1, met: 6.2, cue: '', nextNote: '', restOverride: null },
+      { id: 'stationary-bike',  name: 'Stationary Bike',           group: 'Cardio',    weighted: false, isCardio: true,  perSide: false, defaultWeight: 0,  defaultReps: 20, defaultSets: 1, met: 5.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'rowing-machine',   name: 'Rowing Machine',            group: 'Cardio',    weighted: false, isCardio: true,  perSide: false, defaultWeight: 0,  defaultReps: 15, defaultSets: 1, met: 6.8, cue: '', nextNote: '', restOverride: null },
+      { id: 'stairmaster',      name: 'StairMaster',               group: 'Cardio',    weighted: false, isCardio: true,  perSide: false, defaultWeight: 0,  defaultReps: 15, defaultSets: 1, met: 7.2, cue: '', nextNote: '', restOverride: null }
     ];
 
     const DEFAULT_SPLITS = [
       { id: 'full', name: 'Full Body',      groups: null, customIds: null },
-      { id: 'push', name: 'Push',           groups: ['Chest', 'Shoulders', 'Arms'], excludeIds: ['bicep-curls', 'hammer-curls'] },
-      { id: 'pull', name: 'Pull',           groups: ['Back', 'Arms'], excludeIds: ['tricep', 'tricep-pushdown'] },
+      { id: 'push', name: 'Push',           groups: ['Chest', 'Shoulders', 'Arms'], excludeIds: ['bicep-curls', 'hammer-curls', 'cable-bicep-curl', 'preacher-machine'] },
+      { id: 'pull', name: 'Pull',           groups: ['Back', 'Arms'], excludeIds: ['tricep', 'tricep-pushdown', 'tricep-dip-mach'] },
       { id: 'legs', name: 'Legs & Glutes',  groups: ['Legs', 'Glutes'] },
       { id: 'core', name: 'Core & Cardio',  groups: ['Core', 'Cardio'] }
     ];
@@ -2264,8 +2296,7 @@
     const DIFFICULTIES = [
       { id: 'easy',      label: 'Easy',         rpe: 6,   mult: 0.90 },
       { id: 'moderate',  label: 'Moderate',     rpe: 7.5, mult: 1.00 },
-      { id: 'hard',      label: 'Hard',         rpe: 9,   mult: 1.12 },
-      { id: 'cant_feel', label: 'Can\'t feel',  rpe: 5.5, mult: 0.92 }
+      { id: 'hard',      label: 'Hard',         rpe: 9,   mult: 1.12 }
     ];
 
     // =========================================================================
@@ -2338,6 +2369,7 @@
           heightCm: blankSlate ? null : (isFemale ? 162 : 174),
           heightPromptDone: false,
           defaultCalorieLimit: isFemale ? 1200 : 1800,
+          calorieGoal: 'deficit', // 'deficit' | 'maintenance' | 'gain'
           proteinTargetG: isFemale ? 75 : 110,
           waterGoalMl: 2000,
           autoAddWorkoutBurn: false,
@@ -2348,7 +2380,7 @@
         },
         exercises: JSON.parse(JSON.stringify(DEFAULT_EXERCISES)),
         splits: JSON.parse(JSON.stringify(DEFAULT_SPLITS)),
-        recipes: JSON.parse(JSON.stringify(DEFAULT_RECIPES)),
+        recipes: blankSlate ? [] : JSON.parse(JSON.stringify(DEFAULT_RECIPES)),
         supplements: [],
         days: {}
       };
@@ -2689,6 +2721,22 @@
       // Women 45+ benefit from higher protein (~1.4 g/kg) for muscle & bone retention during hormonal transition
       const mult = (ageYears && ageYears >= 45) ? 1.4 : 1.2;
       return Math.max(60, Math.round((w * mult) / 5) * 5);
+    }
+
+    function computeCalorieSuggestion({ heightCm, weightKg, gender, ageYears, goal }) {
+      const isMale = gender === 'male';
+      const h = (heightCm && heightCm >= 110 && heightCm <= 230) ? Number(heightCm) : (isMale ? 174 : 162);
+      const w = (weightKg && weightKg >= 25 && weightKg <= 250) ? Number(weightKg) : (isMale ? 70 : 57);
+      const age = (ageYears && ageYears >= 12 && ageYears <= 110) ? Number(ageYears) : 28;
+      const bmr = 10 * w + 6.25 * h - 5 * age + (isMale ? 5 : -161);
+      const tdee = Math.round((bmr * 1.375) / 50) * 50;
+      const minFloor = isMale ? 1400 : 1200;
+      const deficit = Math.max(minFloor, Math.round((tdee - 350) / 50) * 50);
+      const maintenance = Math.max(minFloor, tdee);
+      const gain = Math.round((tdee + 300) / 50) * 50;
+      const g = goal || 'deficit';
+      const suggested = g === 'gain' ? gain : g === 'maintenance' ? maintenance : deficit;
+      return { suggested, deficit, maintenance, gain, tdee };
     }
 
     function getEffectiveCycleView() {
@@ -3927,7 +3975,7 @@
       if (!m) return;
       const cur = m.multiplier || 1;
       const raw = (nextVal == null || isNaN(Number(nextVal))) ? 1 : Number(nextVal);
-      const next = Math.max(0.5, Math.round(raw * 2) / 2);
+      const next = Math.max(0.25, Math.round(raw * 4) / 4);
       if (m.baseKcal == null) { m.baseKcal = m.kcal / cur; m.baseP = m.p / cur; m.baseC = m.c / cur; m.baseF = m.f / cur; }
       m.multiplier = next;
       m.kcal = Math.round(m.baseKcal * next);
@@ -4152,6 +4200,95 @@
       const rank = { swap: 0, overload: 1, pyramid: 2, win: 3, info: 4 };
       suggestions.sort((a, b) => (rank[a.type] ?? 9) - (rank[b.type] ?? 9));
       return suggestions.slice(0, 4);
+    }
+
+    function getSuggestedNextExercises(dateKey, maxResults = 3) {
+      const exMap = new Map((state.exercises || []).map(e => [e.id, e]));
+      const splits = state.splits || DEFAULT_SPLITS;
+      const activeSplit = splits.find(s => s.id === ui.activeSplitId) || splits[0];
+      const allowedBySplit = new Set(
+        (state.exercises || []).filter(e => {
+          if (!activeSplit || (!activeSplit.groups && !activeSplit.customIds)) return true;
+          if (activeSplit.customIds && activeSplit.customIds.length) return activeSplit.customIds.includes(e.id);
+          const inGroup = activeSplit.groups ? activeSplit.groups.includes(e.group) : true;
+          const excluded = activeSplit.excludeIds ? activeSplit.excludeIds.includes(e.id) : false;
+          return inGroup && !excluded;
+        }).map(e => e.id)
+      );
+
+      const day = state.days[dateKey] || { workoutSets: [] };
+      const todayOrder = [];
+      (day.workoutSets || []).forEach(s => {
+        if (s.exerciseId && !String(s.exerciseId).startsWith('act-') && !todayOrder.includes(s.exerciseId)) {
+          todayOrder.push(s.exerciseId);
+        }
+      });
+      const doneToday = new Set(todayOrder);
+      const lastExId = todayOrder.length ? todayOrder[todayOrder.length - 1] : null;
+      const lastExObj = lastExId ? exMap.get(lastExId) : null;
+      const todayGroups = new Set(todayOrder.map(id => (exMap.get(id) || {}).group).filter(Boolean));
+
+      const freq = Object.create(null);
+      const directTrans = Object.create(null);
+      const sameSessionAfter = Object.create(null);
+      const splitGroupMatch = Object.create(null);
+      let pastSessionCount = 0;
+
+      const sortedKeys = Object.keys(state.days || {}).sort();
+      for (const dk of sortedKeys) {
+        if (dk === dateKey) continue;
+        const sets = (state.days[dk] && state.days[dk].workoutSets) || [];
+        const order = [];
+        for (const s of sets) {
+          if (s.exerciseId && !String(s.exerciseId).startsWith('act-') && !order.includes(s.exerciseId)) {
+            order.push(s.exerciseId);
+          }
+        }
+        if (!order.length) continue;
+        pastSessionCount++;
+        const dayGroups = new Set(order.map(id => (exMap.get(id) || {}).group).filter(Boolean));
+        const sharesTodayGroup = todayGroups.size > 0 && [...todayGroups].some(g => dayGroups.has(g));
+
+        for (let i = 0; i < order.length; i++) {
+          const id = order[i];
+          freq[id] = (freq[id] || 0) + 1;
+          if (sharesTodayGroup) splitGroupMatch[id] = (splitGroupMatch[id] || 0) + 1;
+          if (i + 1 < order.length) {
+            const nxt = order[i + 1];
+            if (!directTrans[id]) directTrans[id] = Object.create(null);
+            directTrans[id][nxt] = (directTrans[id][nxt] || 0) + 1;
+          }
+          for (let j = i + 1; j < order.length; j++) {
+            const later = order[j];
+            if (!sameSessionAfter[id]) sameSessionAfter[id] = Object.create(null);
+            sameSessionAfter[id][later] = (sameSessionAfter[id][later] || 0) + 1;
+          }
+        }
+      }
+
+      if (pastSessionCount === 0) return [];
+
+      const candidates = [];
+      for (const ex of (state.exercises || [])) {
+        if (doneToday.has(ex.id) || ex.id === ui.selectedExerciseId) continue;
+        if (!allowedBySplit.has(ex.id)) continue;
+        const f = freq[ex.id] || 0;
+        const dt = (lastExId && directTrans[lastExId] && directTrans[lastExId][ex.id]) || 0;
+        const ss = (lastExId && sameSessionAfter[lastExId] && sameSessionAfter[lastExId][ex.id]) || 0;
+        const sg = splitGroupMatch[ex.id] || 0;
+        if (f === 0 && dt === 0 && ss === 0) continue;
+
+        const score = (dt * 6) + (ss * 3) + (sg * 2.5) + (f * 1.2);
+        let reason = `Often logged (${f}×)`;
+        if (dt > 0 && lastExObj) reason = `Usually after ${lastExObj.name.split(' (')[0]}`;
+        else if (ss > 0 && lastExObj) reason = `Pairs with ${lastExObj.name.split(' (')[0]}`;
+        else if (sg > 0 && activeSplit && activeSplit.id !== 'full') reason = `${activeSplit.name} pick`;
+
+        candidates.push({ ex, score, reason });
+      }
+
+      candidates.sort((a, b) => b.score - a.score);
+      return candidates.slice(0, maxResults);
     }
 
     // =========================================================================
@@ -5325,11 +5462,26 @@
               <h2 class="text-sm font-semibold text-[#FDF5F4]">Sleep</h2>
               <span class="text-xs font-semibold tabular-nums text-[#F0B6B8]">${day.sleepHours != null ? day.sleepHours + ' hrs' : 'Not logged'}</span>
             </div>
-            <div class="flex items-center gap-3 mb-3">
-              <span class="text-xs text-[#B88F96] w-8">4h</span>
-              <input id="input-sleep-hours" type="range" min="4" max="11" step="0.5" value="${day.sleepHours != null ? day.sleepHours : 7.5}" class="flex-1" />
-              <span class="text-xs text-[#B88F96] w-8 text-right">11h</span>
+            <div class="flex items-center gap-2.5 mb-3">
+              <span class="text-xs text-[#B88F96] w-6">4h</span>
+              <input id="input-sleep-hours" type="range" min="4" max="12" step="0.5" value="${Math.min(12, day.sleepHours != null ? day.sleepHours : 7.5)}" class="flex-1" />
+              <span class="text-xs text-[#B88F96] w-7 text-right">12h</span>
+              <button type="button" id="btn-sleep-more" class="pill px-2 py-0.5 text-xs leading-tight shrink-0 ${(ui.showSleepMore || (day.sleepHours != null && day.sleepHours > 12)) ? 'active' : ''}" title="Log more than 12 hours" aria-label="Log more than 12 hours">⋯</button>
             </div>
+            ${(ui.showSleepMore || (day.sleepHours != null && day.sleepHours > 12)) ? `
+              <div class="surface-subtle px-3 py-2 mb-3 flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[11px] text-[#C9A3A9]">12h+:</span>
+                  ${[12.5, 13, 14].map(h => `
+                    <button type="button" data-sleep-preset="${h}" class="pill px-2 py-0.5 text-[11px] ${day.sleepHours === h ? 'active' : ''}">${h}h</button>
+                  `).join('')}
+                </div>
+                <div class="flex items-center gap-1">
+                  <input id="input-sleep-custom" type="number" min="0" max="24" step="0.5" value="${day.sleepHours != null ? day.sleepHours : 12.5}" class="input-field w-16 px-2 py-1 text-xs text-center tabular-nums" />
+                  <span class="text-[11px] text-[#B88F96]">h</span>
+                </div>
+              </div>
+            ` : ''}
             <div class="flex items-center justify-between">
               <span class="text-xs text-[#C9A3A9]">Sleep quality</span>
               <div class="flex items-center gap-1.5">
@@ -5645,6 +5797,24 @@
                 `).join('')}
               </div>
 
+              ${(() => {
+                const nextSugs = getSuggestedNextExercises(ui.selectedDate, 3);
+                if (!nextSugs.length) return '';
+                return `
+                  <div class="surface-subtle px-2.5 py-2 space-y-1.5">
+                    <div class="text-[11px] text-[#C9A3A9]">Suggested next (based on your routine)</div>
+                    <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+                      ${nextSugs.map(s => `
+                        <button type="button" data-pick-ex="${s.ex.id}" class="pill px-2.5 py-1 text-[11px] whitespace-nowrap flex items-center gap-1.5">
+                          <span class="font-medium text-[#FDF5F4]">${escapeHtml(s.ex.name)}</span>
+                          <span class="text-[10px] text-[#B88F96]">· ${escapeHtml(s.reason)}</span>
+                        </button>
+                      `).join('')}
+                    </div>
+                  </div>
+                `;
+              })()}
+
               <!-- 2-Column Exercise Grid (Clean & Browseable, with Show More) -->
               ${filteredExercises.length === 0 ? `
                 <p class="text-xs text-[#B88F96] py-3 text-center">No exercises match this filter. Try "All" or "+ Custom Exercise".</p>
@@ -5685,8 +5855,8 @@
                 ` : ''}
 
                 <div class="grid grid-cols-2 gap-2">
-                  <input id="input-ex-cue" type="text" value="${escapeHtml(ex.cue || '')}" placeholder="Setup cue (e.g. plate under)" class="input-field px-2.5 py-1.5 text-xs" />
-                  <input id="input-ex-next" type="text" value="${escapeHtml(ex.nextNote || '')}" placeholder="Next-time note (e.g. try 3kg)" class="input-field px-2.5 py-1.5 text-xs" />
+                  <input id="input-ex-cue" type="text" value="${escapeHtml(ex.cue || '')}" placeholder="Setup cue (optional)" class="input-field px-2.5 py-1.5 text-xs" />
+                  <input id="input-ex-next" type="text" value="${escapeHtml(ex.nextNote || '')}" placeholder="Next-time note (optional)" class="input-field px-2.5 py-1.5 text-xs" />
                 </div>
               </div>
 
@@ -6496,19 +6666,29 @@
       // 1. One-time Height & Starting Weight Prompt
       if (ui.modal === 'height') {
         const curEffW = getEffectiveWeight(ui.selectedDate);
+        const defaultH = state.user.heightCm || (state.user.gender === 'male' ? 174 : 162);
         const defaultW = (ensureDay(ui.selectedDate).weightKg != null)
           ? ensureDay(ui.selectedDate).weightKg
           : (curEffW.fromDate ? curEffW.weightKg : (state.user.gender === 'male' ? 70 : 56.5));
+        const curGoal = state.user.calorieGoal || 'deficit';
+        const calSug = computeCalorieSuggestion({
+          heightCm: defaultH,
+          weightKg: defaultW,
+          gender: state.user.gender,
+          ageYears: getUserAge(),
+          goal: curGoal
+        });
+        const initLimit = state.user.heightPromptDone ? (state.user.defaultCalorieLimit || calSug.suggested) : calSug.suggested;
         return `
           <div class="fixed inset-0 modal-backdrop z-50 flex items-end sm:items-center justify-center p-4">
             <div class="modal-card w-full max-w-[400px] p-5 max-h-[90vh] overflow-y-auto">
               <h2 class="text-base font-semibold text-[#FDF5F4] mb-1">Quick setup — profile basics</h2>
-              <p class="text-xs text-[#C9A3A9] mb-4">Height is saved once (editable in Settings). Pick which modules you want to see.</p>
+              <p class="text-xs text-[#C9A3A9] mb-4">Height is saved once (editable in Settings). Pick your goal and modules.</p>
               <form id="height-prompt-form" class="space-y-3">
                 <div class="grid grid-cols-2 gap-2.5">
                   <div>
                     <label class="block text-xs text-[#DFC0C4] mb-1">Height (cm)</label>
-                    <input id="input-onetime-height" type="number" min="110" max="230" step="1" required value="${state.user.heightCm || (state.user.gender === 'male' ? 174 : 162)}" class="input-field w-full px-3.5 py-2.5 text-sm font-semibold tabular-nums" />
+                    <input id="input-onetime-height" type="number" min="110" max="230" step="1" required value="${defaultH}" class="input-field w-full px-3.5 py-2.5 text-sm font-semibold tabular-nums" />
                   </div>
                   <div>
                     <label class="block text-xs text-[#DFC0C4] mb-1">Current Weight (kg)</label>
@@ -6526,8 +6706,21 @@
                   </div>
                 </div>
                 <div>
-                  <label class="block text-xs text-[#DFC0C4] mb-1">Daily Calorie Limit (kcal)</label>
-                  <input id="input-onetime-limit" type="number" min="800" max="4500" step="50" required value="${state.user.defaultCalorieLimit || 1200}" class="input-field w-full px-3.5 py-2.5 text-sm font-semibold tabular-nums" />
+                  <label class="block text-xs text-[#DFC0C4] mb-1.5">Calorie Goal</label>
+                  <div class="grid grid-cols-3 gap-1.5 mb-2">
+                    ${[
+                      { id: 'deficit', label: 'Deficit' },
+                      { id: 'maintenance', label: 'Maintain' },
+                      { id: 'gain', label: 'Weight Gain' }
+                    ].map(g => `
+                      <button type="button" data-onetime-goal="${g.id}" class="pill py-1.5 text-xs text-center ${curGoal === g.id ? 'active' : ''}">${g.label}</button>
+                    `).join('')}
+                  </div>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="text-xs text-[#DFC0C4]">Daily Calorie Limit (kcal)</label>
+                    <button type="button" id="btn-onetime-use-sug" class="text-[11px] text-[#F0B6B8] underline">Suggested: <span id="onetime-sug-val">${calSug.suggested}</span></button>
+                  </div>
+                  <input id="input-onetime-limit" type="number" min="800" max="4500" step="50" required value="${initLimit}" class="input-field w-full px-3.5 py-2.5 text-sm font-semibold tabular-nums" />
                 </div>
                 <div class="surface-subtle px-3 py-2.5 space-y-2">
                   <div class="flex items-center justify-between text-[11px] text-[#C9A3A9]">
@@ -7216,18 +7409,45 @@
                     <label class="block text-xs text-[#C9A3A9] mb-1">Height (cm) — saved default</label>
                     <input id="set-height" type="number" min="110" max="230" step="1" value="${state.user.heightCm || 162}" class="input-field w-full px-3 py-2 text-sm tabular-nums" required />
                   </div>
-                  ${isDietEnabled() ? `
-                    <div class="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label class="block text-xs text-[#C9A3A9] mb-1">Daily Calorie Limit</label>
-                        <input id="set-limit" type="number" min="800" max="4500" step="50" value="${state.user.defaultCalorieLimit}" class="input-field w-full px-3 py-2 text-sm tabular-nums" required />
+                  ${isDietEnabled() ? (() => {
+                    const setGoal = state.user.calorieGoal || 'deficit';
+                    const setCalSug = computeCalorieSuggestion({
+                      heightCm: state.user.heightCm || (state.user.gender === 'male' ? 174 : 162),
+                      weightKg: getEffectiveWeight(ui.selectedDate).weightKg,
+                      gender: state.user.gender,
+                      ageYears: getUserAge(),
+                      goal: setGoal
+                    });
+                    return `
+                      <div class="space-y-2">
+                        <div>
+                          <label class="block text-xs text-[#C9A3A9] mb-1.5">Calorie Goal</label>
+                          <div class="grid grid-cols-3 gap-1.5">
+                            ${[
+                              { id: 'deficit', label: 'Deficit' },
+                              { id: 'maintenance', label: 'Maintain' },
+                              { id: 'gain', label: 'Weight Gain' }
+                            ].map(g => `
+                              <button type="button" data-set-goal="${g.id}" class="pill py-1.5 text-xs text-center ${setGoal === g.id ? 'active' : ''}">${g.label}</button>
+                            `).join('')}
+                          </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <div class="flex items-center justify-between mb-1">
+                              <label class="text-xs text-[#C9A3A9]">Calorie Limit</label>
+                              <button type="button" id="btn-set-use-sug" class="text-[10px] text-[#F0B6B8] underline">Use <span id="set-sug-val">${setCalSug.suggested}</span></button>
+                            </div>
+                            <input id="set-limit" type="number" min="800" max="4500" step="50" value="${state.user.defaultCalorieLimit}" class="input-field w-full px-3 py-2 text-sm tabular-nums" required />
+                          </div>
+                          <div>
+                            <label class="block text-xs text-[#C9A3A9] mb-1">Protein Target (g)</label>
+                            <input id="set-protein" type="number" min="30" max="300" step="5" value="${state.user.proteinTargetG || 75}" class="input-field w-full px-3 py-2 text-sm tabular-nums" required />
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <label class="block text-xs text-[#C9A3A9] mb-1">Protein Target (g)</label>
-                        <input id="set-protein" type="number" min="30" max="300" step="5" value="${state.user.proteinTargetG || 75}" class="input-field w-full px-3 py-2 text-sm tabular-nums" required />
-                      </div>
-                    </div>
-                  ` : ''}
+                    `;
+                  })() : ''}
                   ${(() => {
                     const uAge = getUserAge();
                     if (isDietEnabled() && state.user.gender !== 'male' && uAge != null && uAge >= 45) {
@@ -8040,7 +8260,33 @@
       }
 
       const sleepSlider = document.getElementById('input-sleep-hours');
-      if (sleepSlider) sleepSlider.onchange = () => { ensureDay(ui.selectedDate).sleepHours = parseFloat(sleepSlider.value); saveState(); render(); };
+      if (sleepSlider) sleepSlider.onchange = () => { ensureDay(ui.selectedDate).sleepHours = parseFloat(sleepSlider.value); ui.showSleepMore = false; saveState(); render(); };
+      const sleepMoreBtn = document.getElementById('btn-sleep-more');
+      if (sleepMoreBtn) {
+        sleepMoreBtn.onclick = () => {
+          ui.showSleepMore = !ui.showSleepMore;
+          render();
+        };
+      }
+      document.querySelectorAll('[data-sleep-preset]').forEach(btn => {
+        btn.onclick = () => {
+          ensureDay(ui.selectedDate).sleepHours = parseFloat(btn.dataset.sleepPreset);
+          ui.showSleepMore = true;
+          saveState();
+          render();
+        };
+      });
+      const sleepCustomInp = document.getElementById('input-sleep-custom');
+      if (sleepCustomInp) {
+        sleepCustomInp.onchange = () => {
+          const v = parseFloat(sleepCustomInp.value);
+          if (!isNaN(v) && v >= 0 && v <= 24) {
+            ensureDay(ui.selectedDate).sleepHours = Number((Math.round(v * 2) / 2).toFixed(1));
+            saveState();
+            render();
+          }
+        };
+      }
       document.querySelectorAll('[data-sleep-q]').forEach(btn => {
         btn.onclick = () => {
           const day = ensureDay(ui.selectedDate);
@@ -8106,10 +8352,10 @@
 
       const calStats = getDayCalorieStats(ui.selectedDate);
       document.querySelectorAll('[data-mult-dec]').forEach(btn => {
-        btn.onclick = () => adjustMealMultiplier(btn.dataset.multDec, -0.5);
+        btn.onclick = () => adjustMealMultiplier(btn.dataset.multDec, -0.25);
       });
       document.querySelectorAll('[data-mult-inc]').forEach(btn => {
-        btn.onclick = () => adjustMealMultiplier(btn.dataset.multInc, 0.5);
+        btn.onclick = () => adjustMealMultiplier(btn.dataset.multInc, 0.25);
       });
       document.querySelectorAll('[data-del-meal]').forEach(btn => {
         btn.onclick = () => deleteMealItem(btn.dataset.delMeal);
@@ -8505,6 +8751,46 @@
       if (closeBtn) closeBtn.onclick = () => { ui.modal = null; ui.modalData = null; render(); };
 
       // Height, Weight & Optional Age/Birthday one-time modal
+      function updateOneTimeCalorieSuggestion(applyToLimit) {
+        const h = parseFloat((document.getElementById('input-onetime-height') || {}).value);
+        const w = parseFloat((document.getElementById('input-onetime-weight') || {}).value);
+        const ageInpVal = parseInt((document.getElementById('input-onetime-age') || {}).value, 10);
+        const bdayVal = ((document.getElementById('input-onetime-birthday') || {}).value || '').trim();
+        let effAge = (!isNaN(ageInpVal) && ageInpVal >= 12 && ageInpVal <= 110) ? ageInpVal : getUserAge();
+        if (bdayVal && /^\d{4}-\d{2}-\d{2}$/.test(bdayVal)) {
+          const b = parseDateKey(bdayVal);
+          const now = new Date();
+          let a = now.getFullYear() - b.getFullYear();
+          if (now.getMonth() < b.getMonth() || (now.getMonth() === b.getMonth() && now.getDate() < b.getDate())) a--;
+          if (a >= 12 && a <= 110) effAge = a;
+        }
+        const sug = computeCalorieSuggestion({
+          heightCm: h,
+          weightKg: w,
+          gender: state.user.gender,
+          ageYears: effAge,
+          goal: state.user.calorieGoal || 'deficit'
+        });
+        const sugSpan = document.getElementById('onetime-sug-val');
+        if (sugSpan) sugSpan.textContent = String(sug.suggested);
+        if (applyToLimit) {
+          const limInp = document.getElementById('input-onetime-limit');
+          if (limInp) limInp.value = String(sug.suggested);
+        }
+      }
+      document.querySelectorAll('[data-onetime-goal]').forEach(btn => {
+        btn.onclick = () => {
+          state.user.calorieGoal = btn.dataset.onetimeGoal;
+          document.querySelectorAll('[data-onetime-goal]').forEach(b => b.classList.toggle('active', b.dataset.onetimeGoal === state.user.calorieGoal));
+          updateOneTimeCalorieSuggestion(true);
+        };
+      });
+      const onetimeUseSugBtn = document.getElementById('btn-onetime-use-sug');
+      if (onetimeUseSugBtn) onetimeUseSugBtn.onclick = () => updateOneTimeCalorieSuggestion(true);
+      ['input-onetime-height', 'input-onetime-weight', 'input-onetime-age', 'input-onetime-birthday'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', () => updateOneTimeCalorieSuggestion(false));
+      });
       const heightForm = document.getElementById('height-prompt-form');
       if (heightForm) {
         heightForm.onsubmit = e => {
@@ -8879,6 +9165,37 @@
           saveState();
           render();
         };
+      });
+      function updateSettingsCalorieSuggestion(applyToLimit) {
+        const h = parseFloat((document.getElementById('set-height') || {}).value) || state.user.heightCm;
+        const ageInpVal = parseInt((document.getElementById('set-age') || {}).value, 10);
+        const effAge = (!isNaN(ageInpVal) && ageInpVal >= 12 && ageInpVal <= 110) ? ageInpVal : getUserAge();
+        const sug = computeCalorieSuggestion({
+          heightCm: h,
+          weightKg: getEffectiveWeight(ui.selectedDate).weightKg,
+          gender: state.user.gender,
+          ageYears: effAge,
+          goal: state.user.calorieGoal || 'deficit'
+        });
+        const sugSpan = document.getElementById('set-sug-val');
+        if (sugSpan) sugSpan.textContent = String(sug.suggested);
+        if (applyToLimit) {
+          const limInp = document.getElementById('set-limit');
+          if (limInp) limInp.value = String(sug.suggested);
+        }
+      }
+      document.querySelectorAll('[data-set-goal]').forEach(btn => {
+        btn.onclick = () => {
+          state.user.calorieGoal = btn.dataset.setGoal;
+          document.querySelectorAll('[data-set-goal]').forEach(b => b.classList.toggle('active', b.dataset.setGoal === state.user.calorieGoal));
+          updateSettingsCalorieSuggestion(true);
+        };
+      });
+      const setUseSugBtn = document.getElementById('btn-set-use-sug');
+      if (setUseSugBtn) setUseSugBtn.onclick = () => updateSettingsCalorieSuggestion(true);
+      ['set-height', 'set-age'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', () => updateSettingsCalorieSuggestion(false));
       });
       document.querySelectorAll('[data-set-cycle-view]').forEach(btn => {
         btn.onclick = () => {
