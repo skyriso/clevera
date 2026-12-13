@@ -43,7 +43,7 @@
     }
 
     html {
-      font-size: 14.5px;
+      font-size: 16px;
       margin: 0;
       padding: 0;
       background-color: var(--bg-outer);
@@ -85,8 +85,12 @@
       transition: background-color 0.2s ease, color 0.2s ease;
     }
 
-    html[data-font-size="large"] .mobile-shell {
-      max-width: 468px;
+    html[data-font-size="l"] .mobile-shell {
+      max-width: 476px;
+    }
+
+    html[data-font-size="xl"] .mobile-shell {
+      max-width: 500px;
     }
 
     @media (min-width: 500px) {
@@ -187,14 +191,23 @@
     .text-\[\#F0B6B8\], .text-\[\#F6DDD9\] { color: var(--accent) !important; }
     .text-\[\#9BD1AE\] { color: var(--good) !important; }
 
-    /* Scale micro-labels proportionally with Small / Medium / Large text size */
+    /* Scale micro-labels proportionally with XS / S / M / L / XL text size */
     .text-\[11px\] { font-size: calc(11px * var(--fs-scale, 1)) !important; }
     .text-\[10px\] { font-size: calc(10px * var(--fs-scale, 1)) !important; }
     .text-\[9px\] { font-size: calc(9px * var(--fs-scale, 1)) !important; }
-    html[data-font-size="large"] .grid-cols-5 .pill {
+    html[data-font-size="l"] .grid-cols-5,
+    html[data-font-size="xl"] .grid-cols-5 {
+      gap: 0.25rem;
+    }
+    html[data-font-size="l"] .grid-cols-5 .pill {
       padding-left: 2px;
       padding-right: 2px;
       font-size: 0.7rem;
+    }
+    html[data-font-size="xl"] .grid-cols-5 .pill {
+      padding-left: 2px;
+      padding-right: 2px;
+      font-size: 0.65rem;
     }
 
     .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -2431,7 +2444,7 @@
           sessionRestSec: 90,
           restPresets: [60, 90, 120],
           theme: 'plum',
-          fontSize: 'medium',
+          fontSize: 'm',
           birthControl: { enabled: false, type: 'pill', pillPackDays: 28, pillPackStartDate: todayKey, patchChangeWeekday: today.getDay(), patchCycleMode: '3on1off', patchStartDate: todayKey, ringInsertDate: todayKey, ringCycleMode: '3on1off', shotLastDate: todayKey, shotIntervalDays: 84 }
         },
         exercises: JSON.parse(JSON.stringify(DEFAULT_EXERCISES)),
@@ -2688,7 +2701,9 @@
       parsed.user.sessionRestSec = (Number.isFinite(rs) && rs >= 10 && rs <= 600) ? Math.round(rs) : 90;
       if (!Array.isArray(parsed.user.restPresets) || !parsed.user.restPresets.length) parsed.user.restPresets = [60, 90, 120];
       if (!parsed.user.theme) parsed.user.theme = 'plum';
-      if (!['small', 'medium', 'large'].includes(parsed.user.fontSize)) parsed.user.fontSize = 'medium';
+      const fsLegacy = { small: 's', medium: 'm', large: 'l' };
+      if (fsLegacy[parsed.user.fontSize]) parsed.user.fontSize = fsLegacy[parsed.user.fontSize];
+      if (!['xs', 's', 'm', 'l', 'xl'].includes(parsed.user.fontSize)) parsed.user.fontSize = 'm';
 
       const pt = Number(parsed.user.proteinTargetG);
       parsed.user.proteinTargetG = (Number.isFinite(pt) && pt >= 30 && pt <= 400) ? Math.round(pt) : (parsed.user.gender === 'male' ? 110 : 75);
@@ -2729,7 +2744,7 @@
           sessionRestSec: 90,
           restPresets: [60, 90, 120],
           theme: 'plum',
-          fontSize: 'medium',
+          fontSize: 'm',
           birthControl: defBC
         },
         exercises: JSON.parse(JSON.stringify(DEFAULT_EXERCISES)),
@@ -5640,23 +5655,23 @@
       const pretty = formatPrettyDate(ui.selectedDate);
       const isToday = ui.selectedDate === formatDateKey(new Date());
       return `
-        <header class="px-4 pt-4 pb-3 flex items-center justify-between border-b border-[rgba(255,220,215,0.08)]">
-          <div class="flex items-center gap-2">
+        <header class="px-3.5 pt-4 pb-3 flex items-center justify-between gap-1.5 border-b border-[rgba(255,220,215,0.08)]">
+          <div class="flex items-center shrink-0">
             <span class="text-base font-semibold tracking-tight text-[#FDF5F4]">Clevera</span>
           </div>
 
-          <div class="flex items-center gap-1.5 bg-[rgba(31,2,8,0.45)] border border-[rgba(255,220,215,0.1)] rounded-full px-1.5 py-1">
-            <button id="date-prev" class="w-6 h-6 rounded-full flex items-center justify-center text-[#DFC0C4] hover:bg-[rgba(255,255,255,0.08)]" aria-label="Previous day">‹</button>
-            <button type="button" id="date-picker-open" class="text-xs font-medium px-2 py-0.5 rounded-full text-[#FDF5F4] min-w-[84px] text-center hover:bg-[rgba(255,255,255,0.08)] flex items-center justify-center gap-1" aria-label="Open calendar date picker">
-              <span>${pretty}</span><span class="text-[10px] opacity-60">▾</span>
+          <div class="flex items-center gap-1 bg-[rgba(31,2,8,0.45)] border border-[rgba(255,220,215,0.1)] rounded-full px-1 py-1 min-w-0">
+            <button id="date-prev" class="w-6 h-6 rounded-full flex items-center justify-center text-[#DFC0C4] hover:bg-[rgba(255,255,255,0.08)] shrink-0" aria-label="Previous day">‹</button>
+            <button type="button" id="date-picker-open" class="text-xs font-medium px-1.5 py-0.5 rounded-full text-[#FDF5F4] min-w-[68px] text-center hover:bg-[rgba(255,255,255,0.08)] flex items-center justify-center gap-1 truncate" aria-label="Open calendar date picker">
+              <span class="truncate">${pretty}</span><span class="text-[10px] opacity-60 shrink-0">▾</span>
             </button>
-            <button id="date-next" class="w-6 h-6 rounded-full flex items-center justify-center text-[#DFC0C4] hover:bg-[rgba(255,255,255,0.08)] ${isToday ? 'opacity-35' : ''}" aria-label="Next day">›</button>
+            <button id="date-next" class="w-6 h-6 rounded-full flex items-center justify-center text-[#DFC0C4] hover:bg-[rgba(255,255,255,0.08)] shrink-0 ${isToday ? 'opacity-35' : ''}" aria-label="Next day">›</button>
           </div>
 
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 shrink-0">
             ${renderThemeToggleButton(true)}
-            <button id="btn-open-settings" class="w-9 h-9 rounded-xl flex items-center justify-center bg-[rgba(255,224,218,0.08)] border border-[rgba(255,224,218,0.12)] text-[#F6DDD9]" aria-label="Settings">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <button id="btn-open-settings" class="w-8 h-8 rounded-xl flex items-center justify-center bg-[rgba(255,224,218,0.08)] border border-[rgba(255,224,218,0.12)] text-[#F6DDD9]" aria-label="Settings">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="3"></circle>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
               </svg>
@@ -5885,12 +5900,12 @@
               : 'Period & Cycle';
             return `
             <section class="surface-card p-4 space-y-3">
-              <div class="flex items-start justify-between gap-2">
-                <div>
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0 flex-1">
                   <h2 class="text-sm font-semibold text-[#FDF5F4]">${stageTitle}</h2>
                   <p class="text-[11px] text-[#B88F96] mt-0.5">${escapeHtml(cycle.sublabel || '')}</p>
                 </div>
-                <span class="text-xs px-2.5 py-0.5 rounded-full shrink-0 ${cycle.onPeriod ? 'bg-[rgba(232,111,122,0.24)] text-[#FFB7BE]' : 'bg-[rgba(255,220,215,0.08)] text-[#D5B2B7]'}">${escapeHtml(cycle.label)}</span>
+                <span class="text-xs px-2.5 py-0.5 rounded-full max-w-full ${cycle.onPeriod ? 'bg-[rgba(232,111,122,0.24)] text-[#FFB7BE]' : 'bg-[rgba(255,220,215,0.08)] text-[#D5B2B7]'}">${escapeHtml(cycle.label)}</span>
               </div>
 
               ${cView.mode === 'menopause' ? `
@@ -6167,7 +6182,7 @@
               </div>
 
               <form id="food-search-form" class="flex gap-2">
-                <input id="input-food-query" type="text" value="${escapeHtml(ui.foodQuery)}" placeholder="e.g. braised duck rice, egg prata, ayam penyet" class="input-field flex-1 px-3.5 py-2.5 text-sm" />
+                <input id="input-food-query" type="text" value="${escapeHtml(ui.foodQuery)}" placeholder="e.g. braised duck rice, egg prata, ayam penyet" class="input-field flex-1 min-w-0 px-3.5 py-2.5 text-sm" />
                 <button type="submit" class="btn-primary px-4 py-2.5 text-xs shrink-0">${ui.onlineSearching ? '...' : 'Add'}</button>
               </form>
 
@@ -8156,8 +8171,8 @@
                   <div class="flex items-center justify-between pt-2.5 mt-2.5 border-t border-[var(--border)]">
                     <label class="text-xs text-[#C9A3A9]">Text Size</label>
                     <div class="flex bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-0.5">
-                      ${['small', 'medium', 'large'].map(sz => `
-                        <button type="button" data-set-font-size="${sz}" class="px-2.5 py-1 rounded-md text-[11px] font-medium ${(state.user.fontSize || 'medium') === sz ? 'bg-[var(--btn-bg)] text-[var(--btn-text)]' : 'text-[var(--text-sub)]'}">${FONT_SIZES[sz].label}</button>
+                      ${['xs', 's', 'm', 'l', 'xl'].map(sz => `
+                        <button type="button" data-set-font-size="${sz}" class="px-2 py-1 rounded-md text-[11px] font-medium ${(state.user.fontSize || 'm') === sz ? 'bg-[var(--btn-bg)] text-[var(--btn-text)]' : 'text-[var(--text-sub)]'}">${FONT_SIZES[sz].label}</button>
                       `).join('')}
                     </div>
                   </div>
@@ -8610,13 +8625,17 @@
     ];
 
     const FONT_SIZES = {
-      small:  { label: 'Small',  rootPx: '13px',   scale: '0.9' },
-      medium: { label: 'Medium', rootPx: '14.5px', scale: '1' },
-      large:  { label: 'Large',  rootPx: '16.5px', scale: '1.12' }
+      xs: { label: 'XS', rootPx: '13px',   scale: '0.9' },
+      s:  { label: 'S',  rootPx: '14.5px', scale: '1' },
+      m:  { label: 'M',  rootPx: '16px',   scale: '1.1' },
+      l:  { label: 'L',  rootPx: '17.5px', scale: '1.2' },
+      xl: { label: 'XL', rootPx: '19px',   scale: '1.3' }
     };
 
     function applyFontSize(size) {
-      const key = FONT_SIZES[size] ? size : 'medium';
+      const legacy = { small: 's', medium: 'm', large: 'l' };
+      const norm = legacy[size] || size;
+      const key = FONT_SIZES[norm] ? norm : 'm';
       const cfg = FONT_SIZES[key];
       if (typeof document !== 'undefined' && document.documentElement) {
         if (document.documentElement.dataset) document.documentElement.dataset.fontSize = key;
@@ -8641,7 +8660,7 @@
     // =========================================================================
     function render() {
       applyTheme(state.user.theme || 'plum');
-      applyFontSize(state.user.fontSize || 'medium');
+      applyFontSize(state.user.fontSize || 'm');
       const root = document.getElementById('app');
       if (!state.user.loggedIn) {
         root.innerHTML = renderLoginScreen();
