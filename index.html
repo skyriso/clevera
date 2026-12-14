@@ -2489,6 +2489,7 @@
         splits: JSON.parse(JSON.stringify(DEFAULT_SPLITS)),
         recipes: blankSlate ? [] : JSON.parse(JSON.stringify(DEFAULT_RECIPES)),
         supplements: [],
+        barcodeCache: {},
         days: {}
       };
 
@@ -2718,6 +2719,39 @@
       parsed.user.stepGoal = (Number.isFinite(sg) && sg >= 1000 && sg <= 100000) ? Math.round(sg) : 10000;
       if (!parsed.user.defaultGymSubTab) parsed.user.defaultGymSubTab = 'session';
       if (!Array.isArray(parsed.supplements)) parsed.supplements = [];
+      const cleanBarcodeCache = {};
+      if (parsed.barcodeCache && typeof parsed.barcodeCache === 'object' && !Array.isArray(parsed.barcodeCache)) {
+        const entries = Object.entries(parsed.barcodeCache).slice(0, 200);
+        for (const [k, v] of entries) {
+          const code = String(k || '').replace(/\D/g, '');
+          if (!/^\d{6,14}$/.test(code) || !v || typeof v !== 'object') continue;
+          const kcal = Number(v.kcal);
+          const p = Number(v.p);
+          const c = Number(v.c);
+          const f = Number(v.f);
+          const normBlock = b => (b && typeof b === 'object' && Number.isFinite(Number(b.kcal))) ? {
+            kcal: Math.max(0, Math.min(10000, Math.round(Number(b.kcal)))),
+            p: Math.max(0, Math.min(1000, Number((Number(b.p) || 0).toFixed(1)))),
+            c: Math.max(0, Math.min(1000, Number((Number(b.c) || 0).toFixed(1)))),
+            f: Math.max(0, Math.min(1000, Number((Number(b.f) || 0).toFixed(1))))
+          } : null;
+          cleanBarcodeCache[code] = {
+            code,
+            name: String(v.name || 'Packaged Item').trim().slice(0, 100) || 'Packaged Item',
+            kcal: Number.isFinite(kcal) ? Math.max(0, Math.min(10000, Math.round(kcal))) : 0,
+            p: Number.isFinite(p) ? Math.max(0, Math.min(1000, Number(p.toFixed(1)))) : 0,
+            c: Number.isFinite(c) ? Math.max(0, Math.min(1000, Number(c.toFixed(1)))) : 0,
+            f: Number.isFinite(f) ? Math.max(0, Math.min(1000, Number(f.toFixed(1)))) : 0,
+            servingLabel: String(v.servingLabel || '1 serving').trim().slice(0, 40) || '1 serving',
+            basis: v.basis === '100g' ? '100g' : 'serving',
+            perServing: normBlock(v.perServing),
+            per100: normBlock(v.per100),
+            source: String(v.source || 'Saved barcode').trim().slice(0, 60),
+            updatedAt: Number(v.updatedAt) || 0
+          };
+        }
+      }
+      parsed.barcodeCache = cleanBarcodeCache;
       if (!Array.isArray(parsed.exercises) || !parsed.exercises.length) parsed.exercises = JSON.parse(JSON.stringify(DEFAULT_EXERCISES));
       if (!Array.isArray(parsed.splits) || !parsed.splits.length) parsed.splits = JSON.parse(JSON.stringify(DEFAULT_SPLITS));
 
@@ -2789,6 +2823,7 @@
         splits: JSON.parse(JSON.stringify(DEFAULT_SPLITS)),
         recipes: JSON.parse(JSON.stringify(DEFAULT_RECIPES)),
         supplements: [],
+        barcodeCache: {},
         days: {}
       };
     }
@@ -3343,8 +3378,11 @@
       suppQuery: '',
       customSuppTiming: 'Morning',
       // Modals
-      modal: null, // 'height' | 'drink' | 'composite' | 'addExercise' | 'settings' | 'limit' | 'multiFood' | 'confirmEstimate' | 'recipeEditor' | 'supplements'
+      modal: null, // 'height' | 'drink' | 'composite' | 'addExercise' | 'settings' | 'limit' | 'multiFood' | 'confirmEstimate' | 'barcodeScanner' | 'recipeEditor' | 'supplements'
       modalData: null,
+      barcodeStatus: 'idle', // 'idle' | 'starting' | 'scanning' | 'loading' | 'error'
+      barcodeStatusMsg: '',
+      barcodeManualInput: '',
       // Gym active logger
       activeSplitId: 'full',
       gymGroupFilter: 'All',
@@ -3668,6 +3706,329 @@
         clearTimeout(timeout);
       }
       return smartEstimateUnknownFood(query, isSingleIngredient);
+    }
+
+    // Barcode normalization & Open Food Facts v2 product parser (with kJ->kcal & serving fallback)
+    let activeBarcodeScanner = null;
+    let barcodeScanLocked = false;
+    let barcodeLibPromise = null;
+
+    function normalizeBarcodeCode(raw) {
+      const cleaned = String(raw || '').replace(/[\s-]/g, '');
+      return /^\d{6,14}$/.test(cleaned) ? cleaned : '';
+    }
+
+    function ensureBarcodeScannerLib() {
+      if (typeof window !== 'undefined' && window.Html5Qrcode) return Promise.resolve(window.Html5Qrcode);
+      if (barcodeLibPromise) return barcodeLibPromise;
+      const urls = [
+        'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js',
+        'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'
+      ];
+      barcodeLibPromise = new Promise((resolve, reject) => {
+        let idx = 0;
+        const tryNext = () => {
+          if (typeof window !== 'undefined' && window.Html5Qrcode) { resolve(window.Html5Qrcode); return; }
+          if (idx >= urls.length) {
+            barcodeLibPromise = null;
+            reject(new Error('Could not load barcode camera library'));
+            return;
+          }
+          const src = urls[idx++];
+          const s = document.createElement('script');
+          s.src = src;
+          s.async = true;
+          const timer = setTimeout(() => { s.remove(); tryNext(); }, 6500);
+          s.onload = () => {
+            clearTimeout(timer);
+            if (window.Html5Qrcode) resolve(window.Html5Qrcode);
+            else tryNext();
+          };
+          s.onerror = () => { clearTimeout(timer); s.remove(); tryNext(); };
+          document.head.appendChild(s);
+        };
+        tryNext();
+      });
+      return barcodeLibPromise;
+    }
+
+    async function stopBarcodeCamera() {
+      const inst = activeBarcodeScanner;
+      activeBarcodeScanner = null;
+      if (!inst) return;
+      try {
+        if (typeof inst.isScanning === 'function' ? inst.isScanning : true) {
+          await inst.stop();
+        }
+      } catch (e) {}
+      try { inst.clear(); } catch (e) {}
+    }
+
+    function setBarcodeStatusInPlace(status, msg) {
+      ui.barcodeStatus = status;
+      ui.barcodeStatusMsg = msg;
+      const msgEl = document.getElementById('barcode-status-msg');
+      if (msgEl) {
+        msgEl.textContent = msg;
+        msgEl.className = `text-xs mt-2 ${status === 'error' ? 'text-[#E86F7A]' : 'text-[#C9A3A9]'} text-center`;
+      }
+      const boxEl = document.getElementById('barcode-reader-box');
+      if (boxEl && status === 'error' && !boxEl.querySelector('video')) {
+        boxEl.textContent = 'Camera preview unavailable';
+      }
+    }
+
+    async function startBarcodeCamera() {
+      await stopBarcodeCamera();
+      if (ui.modal !== 'barcodeScanner') return;
+      if (typeof window !== 'undefined' && window.isSecureContext === false) {
+        setBarcodeStatusInPlace('error', 'Live camera requires opening Clevera from an https:// link. Use Photo or Manual lookup below.');
+        return;
+      }
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setBarcodeStatusInPlace('error', 'Camera API unavailable on this browser. Use Snap / Upload Photo or type digits below.');
+        return;
+      }
+      setBarcodeStatusInPlace('starting', 'Loading camera scanner...');
+      try {
+        const Html5Qrcode = await ensureBarcodeScannerLib();
+        if (ui.modal !== 'barcodeScanner') return;
+        const box = document.getElementById('barcode-reader-box');
+        if (!box) return;
+        const fMap = window.Html5QrcodeSupportedFormats || {};
+        const formatsToSupport = [
+          fMap.EAN_13, fMap.EAN_8, fMap.UPC_A, fMap.UPC_E,
+          fMap.CODE_128, fMap.CODE_39, fMap.ITF, fMap.QR_CODE
+        ].filter(x => x !== undefined);
+        box.innerHTML = '';
+        const scanner = new Html5Qrcode('barcode-reader-box', { formatsToSupport, verbose: false });
+        activeBarcodeScanner = scanner;
+        const cfg = {
+          fps: 10,
+          aspectRatio: 1.5,
+          qrbox: (w, h) => ({
+            width: Math.max(170, Math.round(w * 0.84)),
+            height: Math.max(95, Math.round(Math.min(165, h * 0.56)))
+          })
+        };
+        const onScanSuccess = decodedText => {
+          if (barcodeScanLocked) return;
+          const code = normalizeBarcodeCode(decodedText);
+          if (!code) return;
+          barcodeScanLocked = true;
+          lookupBarcodeProduct(code);
+        };
+        try {
+          await scanner.start({ facingMode: 'environment' }, cfg, onScanSuccess, () => {});
+        } catch (primaryErr) {
+          const cams = await Html5Qrcode.getCameras();
+          if (!cams || !cams.length || ui.modal !== 'barcodeScanner') throw primaryErr;
+          await scanner.start(cams[0].id, cfg, onScanSuccess, () => {});
+        }
+        if (ui.modal !== 'barcodeScanner') {
+          await stopBarcodeCamera();
+          return;
+        }
+        setBarcodeStatusInPlace('scanning', 'Point your camera at a food barcode');
+      } catch (err) {
+        await stopBarcodeCamera();
+        if (ui.modal === 'barcodeScanner') {
+          setBarcodeStatusInPlace('error', 'Camera permission denied or unavailable. Try Snap / Upload Photo or type digits below.');
+        }
+      }
+    }
+
+    function parseServingGramsOrMl(product) {
+      if (!product || typeof product !== 'object') return null;
+      const sq = Number(product.serving_quantity);
+      if (Number.isFinite(sq) && sq > 0 && sq <= 2000) return sq;
+      const ss = String(product.serving_size || '');
+      const m = ss.match(/(\d+(?:\.\d+)?)\s*(g|ml|gr|gram|grams)\b/i);
+      if (m) {
+        const val = parseFloat(m[1]);
+        if (Number.isFinite(val) && val > 0 && val <= 2000) return val;
+      }
+      return null;
+    }
+
+    function extractKcalFromNutriments(n, suffix) {
+      if (!n || typeof n !== 'object') return null;
+      const direct = Number(n['energy-kcal_' + suffix]);
+      if (Number.isFinite(direct) && direct >= 0) return direct;
+      const kj = Number(n['energy-kj_' + suffix]);
+      if (Number.isFinite(kj) && kj >= 0) return kj / 4.184;
+      const generic = Number(n['energy_' + suffix]);
+      if (Number.isFinite(generic) && generic >= 0) {
+        const unit = String(n['energy_unit'] || '').toLowerCase();
+        return unit === 'kcal' ? generic : (generic / 4.184);
+      }
+      return null;
+    }
+
+    function parseOpenFoodFactsProduct(product, code) {
+      if (!product || typeof product !== 'object') return null;
+      const n = product.nutriments || {};
+      const rawName = String(product.product_name_en || product.product_name || '').trim();
+      const brand = String(product.brands || '').split(',')[0].trim();
+      const qty = String(product.quantity || '').trim();
+      let displayName = rawName || (brand ? `${brand} Packaged Food` : `Barcode #${code}`);
+      if (brand && rawName && !rawName.toLowerCase().includes(brand.toLowerCase())) {
+        displayName = `${brand} ${rawName}`;
+      }
+      if (qty && qty.length <= 16 && !displayName.toLowerCase().includes(qty.toLowerCase())) {
+        displayName = `${displayName} (${qty})`;
+      }
+
+      const kcal100Raw = extractKcalFromNutriments(n, '100g');
+      const has100 = kcal100Raw !== null || n.proteins_100g != null || n.carbohydrates_100g != null || n.fat_100g != null;
+      const per100 = has100 ? {
+        kcal: Math.max(0, Math.round(kcal100Raw != null ? kcal100Raw : ((Number(n.proteins_100g) || 0) * 4 + (Number(n.carbohydrates_100g) || 0) * 4 + (Number(n.fat_100g) || 0) * 9))),
+        p: Math.max(0, Number((Number(n.proteins_100g) || 0).toFixed(1))),
+        c: Math.max(0, Number((Number(n.carbohydrates_100g) || 0).toFixed(1))),
+        f: Math.max(0, Number((Number(n.fat_100g) || 0).toFixed(1)))
+      } : null;
+
+      const kcalServRaw = extractKcalFromNutriments(n, 'serving');
+      const hasExplicitServ = kcalServRaw !== null || n.proteins_serving != null || n.carbohydrates_serving != null || n.fat_serving != null;
+      const servSizeLabel = String(product.serving_size || '').trim();
+      const servQty = parseServingGramsOrMl(product);
+      let perServing = null;
+      let servingLabel = servSizeLabel || (servQty ? `${servQty}g` : '1 serving');
+
+      if (hasExplicitServ) {
+        const pVal = Number(n.proteins_serving);
+        const cVal = Number(n.carbohydrates_serving);
+        const fVal = Number(n.fat_serving);
+        const factor = servQty ? (servQty / 100) : null;
+        const p = Number.isFinite(pVal) ? pVal : (per100 && factor ? per100.p * factor : 0);
+        const c = Number.isFinite(cVal) ? cVal : (per100 && factor ? per100.c * factor : 0);
+        const f = Number.isFinite(fVal) ? fVal : (per100 && factor ? per100.f * factor : 0);
+        perServing = {
+          kcal: Math.max(0, Math.round(kcalServRaw != null ? kcalServRaw : (p * 4 + c * 4 + f * 9))),
+          p: Math.max(0, Number(p.toFixed(1))),
+          c: Math.max(0, Number(c.toFixed(1))),
+          f: Math.max(0, Number(f.toFixed(1)))
+        };
+      } else if (per100 && servQty) {
+        const factor = servQty / 100;
+        perServing = {
+          kcal: Math.max(0, Math.round(per100.kcal * factor)),
+          p: Math.max(0, Number((per100.p * factor).toFixed(1))),
+          c: Math.max(0, Number((per100.c * factor).toFixed(1))),
+          f: Math.max(0, Number((per100.f * factor).toFixed(1)))
+        };
+      }
+
+      if (!perServing && !per100) return null;
+      const basis = perServing ? 'serving' : '100g';
+      const active = basis === 'serving' ? perServing : per100;
+      return {
+        code,
+        name: displayName.slice(0, 100),
+        kcal: active.kcal,
+        p: active.p,
+        c: active.c,
+        f: active.f,
+        basis,
+        servingLabel: servingLabel.slice(0, 40),
+        perServing,
+        per100,
+        multiplier: 1,
+        saveToBarcodeCache: true,
+        source: `Barcode ${code} · Open Food Facts`
+      };
+    }
+
+    async function lookupBarcodeProduct(rawCode, forceOnline = false) {
+      const code = normalizeBarcodeCode(rawCode);
+      if (!code) {
+        ui.barcodeStatus = 'error';
+        ui.barcodeStatusMsg = 'Enter a valid 6–14 digit barcode (e.g. 8888166341212).';
+        render();
+        return;
+      }
+
+      if (!forceOnline && state.barcodeCache && state.barcodeCache[code]) {
+        await stopBarcodeCamera();
+        const cached = state.barcodeCache[code];
+        const basis = (cached.basis === '100g' && cached.per100) ? '100g' : (cached.perServing ? 'serving' : (cached.per100 ? '100g' : 'serving'));
+        const active = (basis === '100g' && cached.per100) ? cached.per100 : (cached.perServing || { kcal: cached.kcal, p: cached.p, c: cached.c, f: cached.f });
+        ui.barcodeStatus = 'idle';
+        ui.barcodeStatusMsg = '';
+        ui.barcodeManualInput = '';
+        ui.modal = 'confirmEstimate';
+        ui.modalData = {
+          code,
+          name: cached.name,
+          kcal: active.kcal,
+          p: active.p,
+          c: active.c,
+          f: active.f,
+          basis,
+          servingLabel: cached.servingLabel || '1 serving',
+          perServing: cached.perServing ? { ...cached.perServing } : (basis === 'serving' ? { ...active } : null),
+          per100: cached.per100 ? { ...cached.per100 } : (basis === '100g' ? { ...active } : null),
+          multiplier: 1,
+          saveToBarcodeCache: true,
+          fromCache: true,
+          source: `Saved barcode · #${code}`
+        };
+        render();
+        return;
+      }
+
+      ui.barcodeStatus = 'loading';
+      ui.barcodeStatusMsg = `Looking up barcode ${code} on Open Food Facts...`;
+      render();
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 6500);
+      try {
+        const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,product_name_en,brands,quantity,serving_size,serving_quantity,nutriments`;
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (data && data.status === 1 && data.product) {
+          const parsed = parseOpenFoodFactsProduct(data.product, code);
+          if (parsed) {
+            await stopBarcodeCamera();
+            ui.barcodeStatus = 'idle';
+            ui.barcodeStatusMsg = '';
+            ui.barcodeManualInput = '';
+            ui.modal = 'confirmEstimate';
+            ui.modalData = parsed;
+            render();
+            return;
+          }
+        }
+      } catch (e) {
+        clearTimeout(timer);
+      }
+
+      // Friendly manual fallback if barcode is unlisted or offline
+      await stopBarcodeCamera();
+      ui.barcodeStatus = 'idle';
+      ui.barcodeStatusMsg = '';
+      ui.barcodeManualInput = '';
+      ui.modal = 'confirmEstimate';
+      ui.modalData = {
+        code,
+        name: '',
+        kcal: 0,
+        p: 0,
+        c: 0,
+        f: 0,
+        basis: 'serving',
+        servingLabel: '1 serving',
+        perServing: null,
+        per100: null,
+        multiplier: 1,
+        notFound: true,
+        saveToBarcodeCache: true,
+        source: `Barcode #${code} · Not in Open Food Facts`
+      };
+      render();
     }
 
     function editDistance(a, b) {
@@ -6221,9 +6582,16 @@
                 </select>
               </div>
 
-              <form id="food-search-form" class="flex gap-2">
-                <input id="input-food-query" type="text" value="${escapeHtml(ui.foodQuery)}" placeholder="e.g. braised duck rice, egg prata, ayam penyet" class="input-field flex-1 min-w-0 px-3.5 py-2.5 text-sm" />
-                <button type="submit" class="btn-primary px-4 py-2.5 text-xs shrink-0">${ui.onlineSearching ? '...' : 'Add'}</button>
+              <form id="food-search-form" class="flex gap-1.5">
+                <input id="input-food-query" type="text" value="${escapeHtml(ui.foodQuery)}" placeholder="e.g. braised duck rice, egg prata, ayam penyet" class="input-field flex-1 min-w-0 px-3 py-2.5 text-sm" />
+                <button type="button" id="btn-scan-barcode" title="Scan food barcode" aria-label="Scan barcode" class="btn-secondary px-2.5 py-2.5 text-xs shrink-0 flex items-center justify-center gap-1">
+                  <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
+                    <path d="M7 7v10M11 7v10M14 7v10M17 7v10"/>
+                  </svg>
+                  <span class="hidden min-[360px]:inline">Scan</span>
+                </button>
+                <button type="submit" class="btn-primary px-3.5 py-2.5 text-xs shrink-0">${ui.onlineSearching ? '...' : 'Add'}</button>
               </form>
 
               <div id="live-food-matches">${renderLiveFoodMatchesHtml(liveMatches)}</div>
@@ -6510,43 +6878,61 @@
                 </div>
                 <button id="btn-log-set" class="btn-primary w-full py-3 text-sm">Log ${escapeHtml(ex.name)} (${ui.gymDurationMin} min)</button>
               ` : `
-                <!-- Weight (Strict 1kg) & Reps -->
+                <!-- Weight (1kg steps + quick jumps + tap to type) & Reps -->
                 <div class="grid grid-cols-2 gap-2.5 gym-wr-grid">
                   <div class="surface-subtle p-3 min-w-0">
-                    <div class="text-xs text-[#B88F96] mb-1.5 truncate">Weight (1 kg)</div>
+                    <div class="flex items-center justify-between gap-1 mb-1.5">
+                      <span class="text-xs text-[#B88F96] truncate">Weight (kg)</span>
+                      <span class="text-[10px] text-[#AA8188] shrink-0">tap #</span>
+                    </div>
                     <div class="flex items-center justify-between gap-1">
                       <button id="btn-gym-w-dec" class="btn-secondary w-8 h-8 shrink-0 flex items-center justify-center text-base">−</button>
-                      <span class="flex-1 text-center text-base font-semibold tabular-nums whitespace-nowrap">${ui.gymWeightKg === 0 ? 'BW' : ui.gymWeightKg + ' kg'}</span>
+                      ${ui.editingGymWeight ? `
+                        <input id="input-gym-weight" type="number" inputmode="numeric" min="0" max="500" step="1" value="${Math.round(ui.gymWeightKg)}" class="input-field w-16 text-center text-base font-semibold tabular-nums py-1 px-1" />
+                      ` : `
+                        <button id="btn-gym-w-edit" type="button" title="Tap to type weight" class="flex-1 text-center text-base font-semibold tabular-nums whitespace-nowrap underline decoration-dotted decoration-[rgba(240,182,184,0.45)] underline-offset-4">${ui.gymWeightKg === 0 ? 'BW' : ui.gymWeightKg + ' kg'}</button>
+                      `}
                       <button id="btn-gym-w-inc" class="btn-secondary w-8 h-8 shrink-0 flex items-center justify-center text-base">+</button>
+                    </div>
+                    <div class="grid grid-cols-4 gap-1 mt-2.5">
+                      ${[-10, -5, 5, 10].map(d => `
+                        <button type="button" data-gym-w-delta="${d}" class="pill py-1.5 px-0 min-h-[30px] text-xs font-medium text-center tabular-nums">${d > 0 ? '+' + d : d}</button>
+                      `).join('')}
                     </div>
                   </div>
                   <div class="surface-subtle p-3 min-w-0">
-                    <div class="text-xs text-[#B88F96] mb-1.5">Reps</div>
+                    <div class="flex items-center justify-between gap-1 mb-1.5">
+                      <span class="text-xs text-[#B88F96]">Reps</span>
+                      <span class="text-[10px] text-[#AA8188] shrink-0">tap #</span>
+                    </div>
                     <div class="flex items-center justify-between gap-1">
                       <button id="btn-gym-r-dec" class="btn-secondary w-8 h-8 shrink-0 flex items-center justify-center text-base">−</button>
-                      <span class="flex-1 text-center text-base font-semibold tabular-nums whitespace-nowrap">${ui.gymReps}</span>
+                      ${ui.editingGymReps ? `
+                        <input id="input-gym-reps" type="number" inputmode="numeric" min="1" max="200" step="1" value="${ui.gymReps}" class="input-field w-14 text-center text-base font-semibold tabular-nums py-1 px-1" />
+                      ` : `
+                        <button id="btn-gym-r-edit" type="button" title="Tap to type reps" class="flex-1 text-center text-base font-semibold tabular-nums whitespace-nowrap underline decoration-dotted decoration-[rgba(240,182,184,0.45)] underline-offset-4">${ui.gymReps}</button>
+                      `}
                       <button id="btn-gym-r-inc" class="btn-secondary w-8 h-8 shrink-0 flex items-center justify-center text-base">+</button>
+                    </div>
+                    <div class="grid grid-cols-4 gap-1 mt-2.5">
+                      ${[8, 12, 15, 20].map(r => `
+                        <button type="button" data-quick-reps="${r}" class="pill py-1.5 px-0 min-h-[30px] text-xs font-medium text-center tabular-nums ${ui.gymReps === r ? 'active' : ''}">${r}</button>
+                      `).join('')}
                     </div>
                   </div>
                 </div>
 
-                <!-- Quick Reps + Target Sets + Per-Side Toggle -->
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <div class="flex gap-1">
-                    ${[8, 12, 15, 20].map(r => `
-                      <button data-quick-reps="${r}" class="pill px-2.5 py-1 text-xs ${ui.gymReps === r ? 'active' : ''}">${r}</button>
-                    `).join('')}
-                  </div>
-                  <div class="flex items-center gap-2 text-xs text-[#C9A3A9]">
-                    <label class="flex items-center gap-1 cursor-pointer">
-                      <input id="chk-per-side" type="checkbox" ${ex.perSide ? 'checked' : ''} class="accent-[#F0B6B8]" />
-                      Per side
-                    </label>
-                    <div class="flex items-center gap-1">
-                      <button id="btn-target-sets-dec" class="px-1.5 py-0.5 rounded bg-[rgba(255,220,215,0.08)]">−</button>
-                      <span class="tabular-nums">${ui.gymTargetSets}s</span>
-                      <button id="btn-target-sets-inc" class="px-1.5 py-0.5 rounded bg-[rgba(255,220,215,0.08)]">+</button>
-                    </div>
+                <!-- Per-Side Toggle + Target Sets -->
+                <div class="flex items-center justify-between gap-2 text-xs text-[#C9A3A9]">
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input id="chk-per-side" type="checkbox" ${ex.perSide ? 'checked' : ''} class="accent-[#F0B6B8]" />
+                    Per side
+                  </label>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[#B88F96]">Target sets</span>
+                    <button id="btn-target-sets-dec" class="w-6 h-6 rounded bg-[rgba(255,220,215,0.08)] flex items-center justify-center">−</button>
+                    <span class="tabular-nums font-medium text-[#FDF5F4] min-w-[2ch] text-center">${ui.gymTargetSets}s</span>
+                    <button id="btn-target-sets-inc" class="w-6 h-6 rounded bg-[rgba(255,220,215,0.08)] flex items-center justify-center">+</button>
                   </div>
                 </div>
 
@@ -7908,50 +8294,151 @@
         `;
       }
 
-      // 6. Confirm Online / Estimated Food
-      if (ui.modal === 'confirmEstimate' && ui.modalData) {
-        const d = ui.modalData;
+      // 6. Barcode / QR Food Scanner
+      if (ui.modal === 'barcodeScanner') {
+        const savedCodes = Object.values(state.barcodeCache || {}).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 6);
+        const isInsecure = typeof window !== 'undefined' && window.isSecureContext === false;
         return `
           <div class="fixed inset-0 modal-backdrop z-50 flex items-end sm:items-center justify-center p-3">
-            <div class="modal-card w-full max-w-[400px] p-5">
-              <div class="flex items-start justify-between mb-3">
+            <div class="modal-card w-full max-w-[420px] p-5 max-h-[90vh] overflow-y-auto space-y-3">
+              <div class="flex items-start justify-between">
                 <div>
-                  <h2 class="text-base font-semibold text-[#FDF5F4]">Recommended Nutrition</h2>
-                  <p class="text-xs text-[#C9A3A9]">${escapeHtml(d.source || 'Online lookup')} · editable</p>
+                  <h2 class="text-base font-semibold text-[#FDF5F4]">Scan Food Barcode</h2>
+                  <p class="text-xs text-[#C9A3A9]">Looks up packaged food nutrition via Open Food Facts</p>
                 </div>
                 <button id="btn-close-modal" class="text-[#C9A3A9] text-lg px-1">×</button>
               </div>
+
+              ${isInsecure ? `
+                <div class="surface-subtle px-3 py-2 text-xs text-[#F3C98B] border border-[rgba(243,201,139,0.28)]">
+                  Live camera requires opening Clevera from your deployed <strong>https://</strong> link. You can still upload a barcode photo or type the digits below!
+                </div>
+              ` : ''}
+
+              <div class="surface-subtle p-2.5 overflow-hidden">
+                <div id="barcode-reader-box" class="w-full min-h-[190px] rounded-lg overflow-hidden bg-[rgba(15,5,8,0.6)] flex items-center justify-center text-xs text-[#B88F96]">
+                  ${ui.barcodeStatus === 'loading' ? 'Looking up nutrition data...' : (ui.barcodeStatus === 'error' ? 'Camera preview unavailable' : 'Starting camera...')}
+                </div>
+                <p id="barcode-status-msg" class="text-xs mt-2 ${ui.barcodeStatus === 'error' ? 'text-[#E86F7A]' : 'text-[#C9A3A9]'} text-center">${escapeHtml(ui.barcodeStatusMsg || '')}</p>
+                <div class="flex gap-2 mt-2.5">
+                  <button type="button" id="btn-barcode-restart-cam" class="btn-secondary flex-1 py-2 text-xs">Retry Camera</button>
+                  <button type="button" id="btn-barcode-photo" class="btn-secondary flex-1 py-2 text-xs">Snap / Upload Photo</button>
+                  <input id="input-barcode-photo" type="file" accept="image/*" capture="environment" class="hidden" />
+                </div>
+              </div>
+
+              <form id="barcode-manual-form" class="space-y-1.5">
+                <label class="block text-xs text-[#C9A3A9]">Or type barcode digits manually</label>
+                <div class="flex gap-2">
+                  <input id="input-manual-barcode" type="text" inputmode="numeric" value="${escapeHtml(ui.barcodeManualInput || '')}" placeholder="e.g. 8888166341212" class="input-field flex-1 min-w-0 px-3 py-2 text-sm tabular-nums" />
+                  <button type="submit" class="btn-primary px-4 py-2 text-xs shrink-0" ${ui.barcodeStatus === 'loading' ? 'disabled' : ''}>Lookup</button>
+                </div>
+              </form>
+
+              ${savedCodes.length > 0 ? `
+                <div class="pt-2 border-t border-[rgba(255,220,215,0.08)]">
+                  <div class="text-[11px] text-[#B88F96] mb-1.5">Saved Barcodes</div>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${savedCodes.map(sc => `
+                      <button type="button" data-cached-barcode="${escapeHtml(sc.code)}" class="pill px-2.5 py-1 text-xs max-w-full truncate">
+                        ${escapeHtml(sc.name)} · ${sc.kcal} kcal
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      // 6b. Confirm Online / Scanned Barcode Food
+      if (ui.modal === 'confirmEstimate' && ui.modalData) {
+        const d = ui.modalData;
+        const hasBasisToggle = Boolean(d.perServing && d.per100);
+        const mult = d.multiplier || 1;
+        return `
+          <div class="fixed inset-0 modal-backdrop z-50 flex items-end sm:items-center justify-center p-3">
+            <div class="modal-card w-full max-w-[400px] p-5 max-h-[90vh] overflow-y-auto">
+              <div class="flex items-start justify-between mb-3">
+                <div class="min-w-0 pr-2">
+                  <h2 class="text-base font-semibold text-[#FDF5F4]">${d.notFound ? 'Barcode Not Found' : 'Confirm Nutrition'}</h2>
+                  <p class="text-xs text-[#C9A3A9] truncate">${escapeHtml(d.source || 'Online lookup')} · editable</p>
+                </div>
+                <button id="btn-close-modal" class="text-[#C9A3A9] text-lg px-1 shrink-0">×</button>
+              </div>
+
+              ${d.notFound ? `
+                <div class="surface-subtle px-3 py-2 text-xs text-[#F3C98B] border border-[rgba(243,201,139,0.28)] mb-3">
+                  This barcode isn't in Open Food Facts yet. Key in the label values once below and Clevera will remember it next time.
+                </div>
+              ` : ''}
+
+              ${hasBasisToggle ? `
+                <div class="grid grid-cols-2 gap-1.5 bg-[rgba(31,2,8,0.5)] border border-[rgba(255,220,215,0.1)] rounded-xl p-1 mb-3">
+                  <button type="button" data-est-basis="serving" class="py-1.5 px-2 rounded-lg text-xs font-medium truncate ${d.basis !== '100g' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">
+                    Per Serving (${escapeHtml(d.servingLabel || '1 serv')})
+                  </button>
+                  <button type="button" data-est-basis="100g" class="py-1.5 px-2 rounded-lg text-xs font-medium ${d.basis === '100g' ? 'bg-[#F6DDD9] text-[#2C030B]' : 'text-[#C9A3A9]'}">
+                    Per 100g / 100ml
+                  </button>
+                </div>
+              ` : ''}
+
+              ${d.code && !d.notFound ? `
+                <div class="flex items-center justify-between gap-2 mb-3 surface-subtle px-3 py-2">
+                  <span class="text-xs text-[#C9A3A9]">Portion</span>
+                  <div class="flex items-center gap-1 flex-wrap justify-end">
+                    ${[0.5, 1, 1.5, 2].map(m => `
+                      <button type="button" data-est-mult="${m}" class="pill px-2 py-0.5 text-xs ${Math.abs(mult - m) < 0.01 ? 'active' : ''}">${m}×</button>
+                    `).join('')}
+                    <button type="button" id="btn-est-mult-dec" class="btn-secondary w-6 h-6 text-xs">−</button>
+                    <span class="text-xs font-semibold tabular-nums min-w-[3.2ch] text-center">${mult}×</span>
+                    <button type="button" id="btn-est-mult-inc" class="btn-secondary w-6 h-6 text-xs">+</button>
+                  </div>
+                </div>
+              ` : ''}
+
               <form id="confirm-estimate-form" class="space-y-3">
                 <div>
                   <label class="block text-xs text-[#C9A3A9] mb-1">Food Name</label>
-                  <input id="est-name" type="text" value="${escapeHtml(d.name)}" class="input-field w-full px-3 py-2 text-sm" required />
+                  <input id="est-name" type="text" value="${escapeHtml(d.name)}" placeholder="e.g. Pokka Green Tea 500ml" class="input-field w-full px-3 py-2 text-sm" required />
                 </div>
                 <div class="grid grid-cols-2 gap-2.5">
                   <div>
                     <label class="block text-xs text-[#C9A3A9] mb-1">Calories (kcal)</label>
-                    <input id="est-kcal" type="number" value="${d.kcal}" class="input-field w-full px-3 py-2 text-sm tabular-nums" required />
+                    <input id="est-kcal" type="number" min="0" max="25000" step="any" value="${d.kcal}" class="input-field w-full px-3 py-2 text-sm tabular-nums" required />
                   </div>
                   <div>
                     <label class="block text-xs text-[#C9A3A9] mb-1">Protein (g)</label>
-                    <input id="est-p" type="number" step="0.5" value="${d.p}" class="input-field w-full px-3 py-2 text-sm tabular-nums" />
+                    <input id="est-p" type="number" min="0" max="2500" step="any" value="${d.p}" class="input-field w-full px-3 py-2 text-sm tabular-nums" />
                   </div>
                   <div>
                     <label class="block text-xs text-[#C9A3A9] mb-1">Carbs (g)</label>
-                    <input id="est-c" type="number" step="0.5" value="${d.c}" class="input-field w-full px-3 py-2 text-sm tabular-nums" />
+                    <input id="est-c" type="number" min="0" max="2500" step="any" value="${d.c}" class="input-field w-full px-3 py-2 text-sm tabular-nums" />
                   </div>
                   <div>
                     <label class="block text-xs text-[#C9A3A9] mb-1">Fat (g)</label>
-                    <input id="est-f" type="number" step="0.5" value="${d.f}" class="input-field w-full px-3 py-2 text-sm tabular-nums" />
+                    <input id="est-f" type="number" min="0" max="2500" step="any" value="${d.f}" class="input-field w-full px-3 py-2 text-sm tabular-nums" />
                   </div>
                 </div>
-                <button type="submit" class="btn-primary w-full py-3 text-sm">Log Food</button>
+                ${d.code ? `
+                  <div class="flex items-center justify-between gap-2 pt-0.5">
+                    <label class="flex items-center gap-1.5 text-xs text-[#C9A3A9] cursor-pointer">
+                      <input id="chk-est-save-barcode" type="checkbox" ${d.saveToBarcodeCache !== false ? 'checked' : ''} class="accent-[#F0B6B8]" />
+                      Save barcode for instant scans
+                    </label>
+                    ${d.fromCache ? `<button type="button" id="btn-est-refresh-online" class="text-[11px] text-[#F0B6B8] underline shrink-0">Refresh online</button>` : ''}
+                  </div>
+                ` : ''}
+                <button type="submit" class="btn-primary w-full py-3 text-sm">Add to Today's Log</button>
               </form>
             </div>
           </div>
         `;
       }
 
-      // 6b. Multi-Result Food Search Picker (MyFitnessPal-style)
+      // 6c. Multi-Result Food Search Picker (MyFitnessPal-style)
       if (ui.modal === 'foodSearchResults' && ui.modalData) {
         const sd = ui.modalData;
         const fb = sd.fallback || { name: capitalizeWords(sd.query || ''), kcal: 150, p: 6, c: 18, f: 5, source: 'Custom estimate' };
@@ -7994,19 +8481,19 @@
                       <div class="grid grid-cols-4 gap-1.5">
                         <div>
                           <label class="block text-[11px] text-[#C9A3A9] mb-1">Kcal</label>
-                          <input id="csf-kcal" type="number" step="1" min="0" value="${fb.kcal}" class="input-field w-full px-2 py-1.5 text-xs text-center tabular-nums" required />
+                          <input id="csf-kcal" type="number" step="any" min="0" value="${fb.kcal}" class="input-field w-full px-2 py-1.5 text-xs text-center tabular-nums" required />
                         </div>
                         <div>
                           <label class="block text-[11px] text-[#C9A3A9] mb-1">P (g)</label>
-                          <input id="csf-p" type="number" step="0.5" min="0" value="${fb.p}" class="input-field w-full px-2 py-1.5 text-xs text-center tabular-nums" />
+                          <input id="csf-p" type="number" step="any" min="0" value="${fb.p}" class="input-field w-full px-2 py-1.5 text-xs text-center tabular-nums" />
                         </div>
                         <div>
                           <label class="block text-[11px] text-[#C9A3A9] mb-1">C (g)</label>
-                          <input id="csf-c" type="number" step="0.5" min="0" value="${fb.c}" class="input-field w-full px-2 py-1.5 text-xs text-center tabular-nums" />
+                          <input id="csf-c" type="number" step="any" min="0" value="${fb.c}" class="input-field w-full px-2 py-1.5 text-xs text-center tabular-nums" />
                         </div>
                         <div>
                           <label class="block text-[11px] text-[#C9A3A9] mb-1">F (g)</label>
-                          <input id="csf-f" type="number" step="0.5" min="0" value="${fb.f}" class="input-field w-full px-2 py-1.5 text-xs text-center tabular-nums" />
+                          <input id="csf-f" type="number" step="any" min="0" value="${fb.f}" class="input-field w-full px-2 py-1.5 text-xs text-center tabular-nums" />
                         </div>
                       </div>
                       <button type="submit" class="btn-primary w-full py-2 text-xs">Log Custom Entry</button>
@@ -9215,6 +9702,18 @@
       }
       const foodForm = document.getElementById('food-search-form');
       if (foodForm) foodForm.onsubmit = e => { e.preventDefault(); handleFoodSubmit(ui.foodQuery); };
+      const scanBarcodeBtn = document.getElementById('btn-scan-barcode');
+      if (scanBarcodeBtn) {
+        scanBarcodeBtn.onclick = () => {
+          barcodeScanLocked = false;
+          ui.modal = 'barcodeScanner';
+          ui.barcodeStatus = 'starting';
+          ui.barcodeStatusMsg = 'Requesting camera access...';
+          ui.barcodeManualInput = '';
+          render();
+          startBarcodeCamera();
+        };
+      }
 
       bindQuickDbMatches(document);
       document.querySelectorAll('[data-shortcut]').forEach(btn => {
@@ -9529,15 +10028,60 @@
         if (ex) { ex.nextNote = ''; saveState(); render(); }
       };
 
-      // Strict 1kg steps
+      // Strict 1kg steps + quick ±5/±10 kg jumps + tap-to-type
       const gymWDec = document.getElementById('btn-gym-w-dec');
-      if (gymWDec) gymWDec.onclick = () => { ui.gymWeightKg = Math.max(0, Math.round(ui.gymWeightKg) - 1); render(); };
+      if (gymWDec) gymWDec.onclick = () => { ui.editingGymWeight = false; ui.gymWeightKg = Math.max(0, Math.round(ui.gymWeightKg) - 1); render(); };
       const gymWInc = document.getElementById('btn-gym-w-inc');
-      if (gymWInc) gymWInc.onclick = () => { ui.gymWeightKg = Math.round(ui.gymWeightKg) + 1; render(); };
+      if (gymWInc) gymWInc.onclick = () => { ui.editingGymWeight = false; ui.gymWeightKg = Math.min(500, Math.round(ui.gymWeightKg) + 1); render(); };
+      document.querySelectorAll('[data-gym-w-delta]').forEach(btn => {
+        btn.onclick = () => {
+          ui.editingGymWeight = false;
+          const delta = Number(btn.dataset.gymWDelta) || 0;
+          ui.gymWeightKg = Math.max(0, Math.min(500, Math.round(ui.gymWeightKg) + delta));
+          render();
+        };
+      });
+      const gymWEditBtn = document.getElementById('btn-gym-w-edit');
+      if (gymWEditBtn) gymWEditBtn.onclick = () => {
+        ui.editingGymWeight = true;
+        render();
+        const inp = document.getElementById('input-gym-weight');
+        if (inp) { inp.focus(); inp.select(); }
+      };
+      const gymWInp = document.getElementById('input-gym-weight');
+      if (gymWInp) {
+        const commitW = () => {
+          const val = parseFloat(gymWInp.value);
+          if (Number.isFinite(val)) ui.gymWeightKg = Math.max(0, Math.min(500, Math.round(val)));
+          ui.editingGymWeight = false;
+          render();
+        };
+        gymWInp.onblur = commitW;
+        gymWInp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); commitW(); } else if (e.key === 'Escape') { ui.editingGymWeight = false; render(); } };
+      }
+
       const gymRDec = document.getElementById('btn-gym-r-dec');
-      if (gymRDec) gymRDec.onclick = () => { ui.gymReps = Math.max(1, ui.gymReps - 1); render(); };
+      if (gymRDec) gymRDec.onclick = () => { ui.editingGymReps = false; ui.gymReps = Math.max(1, ui.gymReps - 1); render(); };
       const gymRInc = document.getElementById('btn-gym-r-inc');
-      if (gymRInc) gymRInc.onclick = () => { ui.gymReps = ui.gymReps + 1; render(); };
+      if (gymRInc) gymRInc.onclick = () => { ui.editingGymReps = false; ui.gymReps = Math.min(200, ui.gymReps + 1); render(); };
+      const gymREditBtn = document.getElementById('btn-gym-r-edit');
+      if (gymREditBtn) gymREditBtn.onclick = () => {
+        ui.editingGymReps = true;
+        render();
+        const inp = document.getElementById('input-gym-reps');
+        if (inp) { inp.focus(); inp.select(); }
+      };
+      const gymRInp = document.getElementById('input-gym-reps');
+      if (gymRInp) {
+        const commitR = () => {
+          const val = parseInt(gymRInp.value, 10);
+          if (Number.isFinite(val)) ui.gymReps = Math.max(1, Math.min(200, val));
+          ui.editingGymReps = false;
+          render();
+        };
+        gymRInp.onblur = commitR;
+        gymRInp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); commitR(); } else if (e.key === 'Escape') { ui.editingGymReps = false; render(); } };
+      }
 
       // Cardio controls
       const cDec5 = document.getElementById('btn-cardio-dec5');
@@ -9665,7 +10209,18 @@
 
       // MODAL COMMON CLOSE
       const closeBtn = document.getElementById('btn-close-modal');
-      if (closeBtn) closeBtn.onclick = () => { ui.modal = null; ui.modalData = null; render(); };
+      if (closeBtn) closeBtn.onclick = () => {
+        barcodeScanLocked = false;
+        stopBarcodeCamera();
+        ui.modal = null; ui.modalData = null; ui.barcodeStatus = 'idle'; ui.barcodeStatusMsg = '';
+        render();
+      };
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !globalThis._cleveraBarcodeVisHooked) {
+        globalThis._cleveraBarcodeVisHooked = true;
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden && activeBarcodeScanner) stopBarcodeCamera();
+        });
+      }
 
       // Height, Weight & Optional Age/Birthday one-time modal
       function updateOneTimeCalorieSuggestion(applyToLimit) {
@@ -10010,21 +10565,150 @@
         };
       }
 
-      // Confirm estimate form
+      // Barcode scanner modal controls
+      const barcodeManualInp = document.getElementById('input-manual-barcode');
+      if (barcodeManualInp) {
+        barcodeManualInp.oninput = () => { ui.barcodeManualInput = barcodeManualInp.value; };
+      }
+      const barcodeManualForm = document.getElementById('barcode-manual-form');
+      if (barcodeManualForm) {
+        barcodeManualForm.onsubmit = e => {
+          e.preventDefault();
+          const val = (document.getElementById('input-manual-barcode') || {}).value || '';
+          lookupBarcodeProduct(val);
+        };
+      }
+      const restartCamBtn = document.getElementById('btn-barcode-restart-cam');
+      if (restartCamBtn) {
+        restartCamBtn.onclick = () => {
+          barcodeScanLocked = false;
+          startBarcodeCamera();
+        };
+      }
+      const photoBarcodeBtn = document.getElementById('btn-barcode-photo');
+      const photoBarcodeInp = document.getElementById('input-barcode-photo');
+      if (photoBarcodeBtn && photoBarcodeInp) {
+        photoBarcodeBtn.onclick = () => photoBarcodeInp.click();
+        photoBarcodeInp.onchange = async () => {
+          const file = photoBarcodeInp.files && photoBarcodeInp.files[0];
+          if (!file) return;
+          await stopBarcodeCamera();
+          setBarcodeStatusInPlace('loading', 'Reading barcode from photo...');
+          try {
+            const Html5Qrcode = await ensureBarcodeScannerLib();
+            const fMap = window.Html5QrcodeSupportedFormats || {};
+            const formatsToSupport = [
+              fMap.EAN_13, fMap.EAN_8, fMap.UPC_A, fMap.UPC_E,
+              fMap.CODE_128, fMap.CODE_39, fMap.ITF, fMap.QR_CODE
+            ].filter(x => x !== undefined);
+            const fileScanner = new Html5Qrcode('barcode-reader-box', { formatsToSupport, verbose: false });
+            const decoded = await fileScanner.scanFile(file, false);
+            try { fileScanner.clear(); } catch (e) {}
+            const code = normalizeBarcodeCode(decoded);
+            if (!code) {
+              setBarcodeStatusInPlace('error', 'Detected a code that is not a food barcode. Try typing the digits below.');
+              return;
+            }
+            lookupBarcodeProduct(code);
+          } catch (err) {
+            setBarcodeStatusInPlace('error', 'Could not spot a clear barcode in that photo. Try sharper lighting or type the digits below.');
+          }
+        };
+      }
+      document.querySelectorAll('[data-cached-barcode]').forEach(btn => {
+        btn.onclick = () => lookupBarcodeProduct(btn.dataset.cachedBarcode);
+      });
+
+      // Confirm online / scanned barcode food form
+      function applyEstBasisAndMult(nextBasis, nextMult) {
+        if (!ui.modalData) return;
+        const d = ui.modalData;
+        const nameEl = document.getElementById('est-name');
+        if (nameEl) d.name = nameEl.value;
+        const saveChk = document.getElementById('chk-est-save-barcode');
+        if (saveChk) d.saveToBarcodeCache = saveChk.checked;
+        if (nextBasis) d.basis = nextBasis;
+        if (nextMult != null) d.multiplier = Math.max(0.25, Math.min(20, Math.round(nextMult * 4) / 4));
+        const base = (d.basis === '100g' && d.per100) ? d.per100 : (d.perServing || d.per100);
+        if (base) {
+          const m = d.multiplier || 1;
+          d.kcal = Math.max(0, Math.round((base.kcal || 0) * m));
+          d.p = Math.max(0, Number(((base.p || 0) * m).toFixed(1)));
+          d.c = Math.max(0, Number(((base.c || 0) * m).toFixed(1)));
+          d.f = Math.max(0, Number(((base.f || 0) * m).toFixed(1)));
+        }
+        render();
+      }
+      document.querySelectorAll('[data-est-basis]').forEach(btn => {
+        btn.onclick = () => applyEstBasisAndMult(btn.dataset.estBasis, null);
+      });
+      document.querySelectorAll('[data-est-mult]').forEach(btn => {
+        btn.onclick = () => applyEstBasisAndMult(null, Number(btn.dataset.estMult));
+      });
+      const estMultDec = document.getElementById('btn-est-mult-dec');
+      if (estMultDec) estMultDec.onclick = () => applyEstBasisAndMult(null, (ui.modalData.multiplier || 1) - 0.25);
+      const estMultInc = document.getElementById('btn-est-mult-inc');
+      if (estMultInc) estMultInc.onclick = () => applyEstBasisAndMult(null, (ui.modalData.multiplier || 1) + 0.25);
+      const estRefreshBtn = document.getElementById('btn-est-refresh-online');
+      if (estRefreshBtn) {
+        estRefreshBtn.onclick = () => {
+          if (ui.modalData && ui.modalData.code) lookupBarcodeProduct(ui.modalData.code, true);
+        };
+      }
+
       const estForm = document.getElementById('confirm-estimate-form');
       if (estForm) {
         estForm.onsubmit = e => {
           e.preventDefault();
-          const item = {
-            name: document.getElementById('est-name').value.trim() || 'Food Item',
-            meta: ui.modalData.source || 'Estimated',
-            kcal: Math.max(0, Math.min(25000, parseFloat(document.getElementById('est-kcal').value) || 0)),
-            p: Math.max(0, Math.min(2500, parseFloat(document.getElementById('est-p').value) || 0)),
-            c: Math.max(0, Math.min(2500, parseFloat(document.getElementById('est-c').value) || 0)),
-            f: Math.max(0, Math.min(2500, parseFloat(document.getElementById('est-f').value) || 0))
-          };
+          const d = ui.modalData || {};
+          const cleanName = (document.getElementById('est-name').value || '').trim() || 'Food Item';
+          const kcal = Math.max(0, Math.min(25000, parseFloat(document.getElementById('est-kcal').value) || 0));
+          const p = Math.max(0, Math.min(2500, parseFloat(document.getElementById('est-p').value) || 0));
+          const c = Math.max(0, Math.min(2500, parseFloat(document.getElementById('est-c').value) || 0));
+          const f = Math.max(0, Math.min(2500, parseFloat(document.getElementById('est-f').value) || 0));
+          const mult = d.multiplier || 1;
+          const basisLabel = d.code ? (d.basis === '100g' ? '100g/ml' : (d.servingLabel || '1 serving')) : '';
+          const meta = d.code
+            ? `Barcode ${d.code}${basisLabel ? ` · ${basisLabel}` : ''}${mult !== 1 ? ` × ${mult}` : ''}`
+            : (d.source || 'Estimated');
+
+          const saveChk = document.getElementById('chk-est-save-barcode');
+          if (d.code && saveChk && saveChk.checked) {
+            if (!state.barcodeCache || typeof state.barcodeCache !== 'object') state.barcodeCache = {};
+            const factor = mult > 0 ? mult : 1;
+            const unitBlock = {
+              kcal: Math.max(0, Math.round(kcal / factor)),
+              p: Math.max(0, Number((p / factor).toFixed(1))),
+              c: Math.max(0, Number((c / factor).toFixed(1))),
+              f: Math.max(0, Number((f / factor).toFixed(1)))
+            };
+            const perServing = d.basis === '100g' ? (d.perServing || null) : unitBlock;
+            const per100 = d.basis === '100g' ? unitBlock : (d.per100 || null);
+            state.barcodeCache[d.code] = {
+              code: d.code,
+              name: cleanName.slice(0, 100),
+              kcal: unitBlock.kcal,
+              p: unitBlock.p,
+              c: unitBlock.c,
+              f: unitBlock.f,
+              servingLabel: d.servingLabel || '1 serving',
+              basis: d.basis === '100g' ? '100g' : 'serving',
+              perServing,
+              per100,
+              source: d.notFound ? 'Custom barcode' : (d.source || 'Saved barcode'),
+              updatedAt: Date.now()
+            };
+            // Cap cache size cleanly at 200 most recent entries
+            const cacheKeys = Object.keys(state.barcodeCache);
+            if (cacheKeys.length > 200) {
+              cacheKeys.sort((a, b) => (state.barcodeCache[a].updatedAt || 0) - (state.barcodeCache[b].updatedAt || 0))
+                .slice(0, cacheKeys.length - 200)
+                .forEach(oldKey => { delete state.barcodeCache[oldKey]; });
+            }
+          }
+
           ui.modal = null; ui.modalData = null; ui.foodQuery = '';
-          logMealItem(item);
+          logMealItem({ name: cleanName, meta, kcal, p, c, f });
         };
       }
 
