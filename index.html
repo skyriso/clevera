@@ -4768,22 +4768,63 @@
       render();
     }
 
-    function getExerciseHistory(exerciseId) {
+    function getExerciseHistory(exerciseId, maxDateKey = null) {
       const keys = Object.keys(state.days).sort();
       const history = [];
       for (const k of keys) {
+        if (maxDateKey && k > maxDateKey) continue;
         const sets = (state.days[k].workoutSets || []).filter(s => s.exerciseId === exerciseId);
         if (sets.length > 0) {
-          const maxW = Math.max(...sets.map(s => s.weightKg || 0));
-          const minW = Math.min(...sets.map(s => s.weightKg || 0));
-          const totalReps = sets.reduce((a, b) => a + (b.reps || 0), 0);
-          const totalMin = sets.reduce((a, b) => a + (b.durationMin || 0), 0);
+          const weights = sets.map(s => Number(s.weightKg) || 0);
+          const repsList = sets.map(s => Number(s.reps) || 0);
+          const maxW = Math.max(...weights);
+          const minW = Math.min(...weights);
+          const firstW = weights[0];
+          const lastW = weights[weights.length - 1];
+          const totalReps = repsList.reduce((a, b) => a + b, 0);
+          const totalMin = sets.reduce((a, b) => a + (Number(b.durationMin) || 0), 0);
           const cantFeel = sets.some(s => s.difficulty === 'cant_feel');
           const avgRpe = sets.reduce((a, b) => {
             const d = DIFFICULTIES.find(x => x.id === b.difficulty);
             return a + (d ? d.rpe : 7.5);
           }, 0) / sets.length;
-          history.push({ dateKey: k, setsCount: sets.length, maxW, minW, totalReps, totalMin, avgRpe, cantFeel, shorthand: formatExerciseShorthand(sets, sets[0].isCardio, sets[0].perSide) });
+
+          const topSets = sets.filter(s => (Number(s.weightKg) || 0) === maxW);
+          const topSetReps = topSets.map(s => Number(s.reps) || 0);
+          const topSetMinReps = topSetReps.length ? Math.min(...topSetReps) : 0;
+          const topSetMaxReps = topSetReps.length ? Math.max(...topSetReps) : 0;
+          const topSetAvgReps = topSetReps.length ? topSetReps.reduce((a, b) => a + b, 0) / topSetReps.length : 0;
+          const topSetHard = topSets.some(s => s.difficulty === 'hard');
+
+          const workSets8 = sets.filter(s => (Number(s.reps) || 0) >= 8 && (Number(s.weightKg) || 0) > 0);
+          const bestVolWeight8 = workSets8.length ? Math.max(...workSets8.map(s => Number(s.weightKg) || 0)) : null;
+
+          const firstSetReps = repsList[0] || 0;
+          const lastSetReps = repsList[repsList.length - 1] || 0;
+          const hasRepDrop = sets.length >= 2 && firstSetReps >= 6 && lastSetReps <= Math.floor(firstSetReps * 0.55);
+
+          history.push({
+            dateKey: k,
+            setsCount: sets.length,
+            sets,
+            maxW,
+            minW,
+            firstW,
+            lastW,
+            totalReps,
+            totalMin,
+            avgRpe,
+            cantFeel,
+            topSetMinReps,
+            topSetMaxReps,
+            topSetAvgReps,
+            topSetHard,
+            bestVolWeight8,
+            firstSetReps,
+            lastSetReps,
+            hasRepDrop,
+            shorthand: formatExerciseShorthand(sets, sets[0].isCardio, sets[0].perSide)
+          });
         }
       }
       return history;
@@ -4791,8 +4832,10 @@
 
     function getWorkoutSuggestions() {
       const suggestions = [];
+      const pushExSug = (ex, lastDate, obj) => suggestions.push({ ...obj, exId: ex.id, dateKey: lastDate });
       for (const ex of state.exercises) {
-        const hist = getExerciseHistory(ex.id);
+        if (ex.isCardio) continue;
+        const hist = getExerciseHistory(ex.id, ui.selectedDate);
         if (hist.length === 0) continue;
         const last = hist[hist.length - 1];
         const recent = hist.slice(-2);
@@ -4802,31 +4845,92 @@
             : ex.group === 'Glutes' ? 'Cable Kickbacks or Bulgarian Split Squats'
             : ex.group === 'Arms' ? 'Incline Dumbbell Curls or Cable Pushdowns'
             : 'a slower tempo variation';
-          suggestions.push({
+          pushExSug(ex, last.dateKey, {
             type: 'swap',
             title: `Didn't feel ${ex.name}?`,
             body: `You flagged "${ex.name}" as hard to feel. Try lowering by −1 kg with a 2-second pause, or swap to ${alt}.`
           });
-        } else if (ex.weighted && last.maxW > last.minW) {
-          suggestions.push({
-            type: 'pyramid',
-            title: `Nice step-up on ${ex.name}`,
-            body: `Last session you stepped up (${last.minW}→${last.maxW} kg). Next visit, try starting Set 1 at ${last.maxW} kg for 8–10 reps.`
-          });
-        } else if (ex.weighted && recent.length >= 2 && recent.every(h => h.avgRpe <= 6.8)) {
-          suggestions.push({
-            type: 'overload',
-            title: `Ready for +1 kg on ${ex.name}`,
-            body: `Recent sessions at ${last.maxW} kg felt Easy. Try bumping to ${last.maxW + 1} kg (+1 kg) next session.`
-          });
-        } else if (hist.length >= 2 && last.maxW > hist[0].maxW) {
-          suggestions.push({
-            type: 'win',
-            title: `${ex.name} progressing steadily`,
-            body: `Up +${last.maxW - hist[0].maxW} kg since ${formatPrettyDate(hist[0].dateKey)}.`
-          });
+          continue;
+        }
+
+        if (ex.weighted && last.maxW > 0) {
+          const isSmallMicroStep = last.maxW > last.minW && last.minW >= last.maxW * 0.6 && (last.maxW - last.minW) <= 5;
+          const stepInc = last.maxW >= 40 ? 2 : 1;
+
+          if (last.maxW > last.minW && last.topSetMinReps < 6) {
+            const topRepsStr = `${last.topSetMinReps} rep${last.topSetMinReps === 1 ? '' : 's'}`;
+            if (last.bestVolWeight8 != null && last.bestVolWeight8 < last.maxW) {
+              pushExSug(ex, last.dateKey, {
+                type: 'pyramid',
+                title: `Keep warm-up ramp on ${ex.name}`,
+                body: `You ramped ${last.minW}→${last.maxW} kg and hit ${topRepsStr} at ${last.maxW} kg (heaviest 8+ rep set: ${last.bestVolWeight8} kg). Keep warming up cleanly rather than starting cold at ${last.maxW} kg — build volume around ${last.bestVolWeight8} kg or aim for +1 rep at ${last.maxW} kg.`
+              });
+            } else {
+              pushExSug(ex, last.dateKey, {
+                type: 'pyramid',
+                title: `Build top-set reps on ${ex.name}`,
+                body: `You worked up ${last.minW}→${last.maxW} kg (${topRepsStr} at ${last.maxW} kg). Keep your warm-up sets and aim to build ${last.maxW} kg toward ${Math.min(6, last.topSetMinReps + 2)}–8 reps with 2–3 min rest before increasing load.`
+              });
+            }
+          } else if (last.maxW > last.minW && last.topSetMinReps >= 6) {
+            if (isSmallMicroStep && last.topSetMinReps >= 10 && !last.topSetHard && last.avgRpe <= 7.8) {
+              pushExSug(ex, last.dateKey, {
+                type: 'pyramid',
+                title: `Ready to open at ${last.maxW} kg on ${ex.name}`,
+                body: `Last session you moved ${last.minW}→${last.maxW} kg and still completed ${last.topSetMinReps}+ reps cleanly. Next visit, try starting Set 1 at ${last.maxW} kg for ${Math.min(12, last.topSetMinReps)} reps.`
+              });
+            } else if (isSmallMicroStep) {
+              pushExSug(ex, last.dateKey, {
+                type: 'pyramid',
+                title: `Build ${last.maxW} kg reps on ${ex.name}`,
+                body: `You stepped up ${last.minW}→${last.maxW} kg (${last.topSetMinReps} reps at ${last.maxW} kg${last.topSetHard ? ', rated Hard' : ''}). Keep your ${last.minW} kg opener if needed and work ${last.maxW} kg toward 10–12 clean reps before going heavier.`
+              });
+            } else {
+              pushExSug(ex, last.dateKey, {
+                type: 'pyramid',
+                title: `Keep ramp before ${last.maxW} kg on ${ex.name}`,
+                body: `You ramped ${last.minW}→${last.maxW} kg and hit ${last.topSetMinReps} reps at ${last.maxW} kg. Keep your lighter warm-up sets first, then aim to add 1–2 reps on your ${last.maxW} kg working sets.`
+              });
+            }
+          } else if (last.setsCount >= 2 && last.minW === last.maxW && (last.topSetHard || last.topSetMinReps < 6 || last.hasRepDrop)) {
+            if (last.topSetHard || last.hasRepDrop) {
+              pushExSug(ex, last.dateKey, {
+                type: 'hold',
+                title: `Consolidate ${last.maxW} kg on ${ex.name}`,
+                body: `Your sets at ${last.maxW} kg (${last.topSetMinReps}–${last.topSetMaxReps} reps${last.topSetHard ? ', rated Hard' : ''}) were demanding. Hold ${last.maxW} kg with steady rests until every set moves cleanly without sharp rep drop-offs.`
+              });
+            } else {
+              pushExSug(ex, last.dateKey, {
+                type: 'hold',
+                title: `Build reps at ${last.maxW} kg on ${ex.name}`,
+                body: `You completed ${last.topSetMinReps}–${last.topSetMaxReps} reps at ${last.maxW} kg. Stay at this weight and aim for +1 rep per set before adding load.`
+              });
+            }
+          } else if (recent.length >= 2 && recent.every(h => h.avgRpe <= 6.8 && h.topSetMinReps >= 8 && !h.topSetHard && h.minW === h.maxW)) {
+            pushExSug(ex, last.dateKey, {
+              type: 'overload',
+              title: `Ready for +${stepInc} kg on ${ex.name}`,
+              body: `Last 2 sessions at ${last.maxW} kg (${last.topSetMinReps}+ reps across sets) felt Easy. Try stepping up to ${last.maxW + stepInc} kg (+${stepInc} kg) next session.`
+            });
+          } else if (hist.length >= 2 && last.maxW > hist[0].maxW && last.topSetMaxReps >= 4) {
+            pushExSug(ex, last.dateKey, {
+              type: 'win',
+              title: `${ex.name} progressing steadily`,
+              body: `Peak moved ${hist[0].maxW}→${last.maxW} kg (+${last.maxW - hist[0].maxW} kg) since ${formatPrettyDate(hist[0].dateKey)} (best set: ${last.maxW} kg × ${last.topSetMaxReps}).`
+            });
+          }
+        } else {
+          // Bodyweight or unweighted exercise
+          if (recent.length >= 2 && recent.every(h => h.avgRpe <= 6.8 && h.topSetMinReps >= 10 && !h.topSetHard)) {
+            pushExSug(ex, last.dateKey, {
+              type: 'overload',
+              title: `Progress reps on ${ex.name}`,
+              body: `Recent sessions (${last.topSetMinReps}+ reps) felt Easy. Try adding +2 reps per set${ex.weighted ? ' or +1 kg light load' : ''} next session.`
+            });
+          }
         }
       }
+
       const age = getUserAge(ui.selectedDate);
       const cView = getEffectiveCycleView();
       const curDay = ensureDay(ui.selectedDate);
@@ -4834,6 +4938,7 @@
       if (syms.includes('Joint Ache') || syms.includes('Hot Flushes') || syms.includes('Night Sweats') || syms.includes('Sleep Disruption')) {
         suggestions.push({
           type: 'win',
+          dateKey: ui.selectedDate,
           title: 'Prioritise joint-friendly recovery today',
           body: 'You logged hot flushes, joint ache, or sleep disruption. Keep rests generous (1.5–2 min) and prioritise form over heavier loads.'
         });
@@ -4841,6 +4946,7 @@
       if ((age != null && age >= 45) || cView.mode === 'perimenopause' || cView.mode === 'menopause') {
         suggestions.push({
           type: 'win',
+          dateKey: '',
           title: 'Strength protects bone density & muscle (45+)',
           body: '2–3 weighted sessions per week (Squats, Rows, Glute Bridges) help counteract declining estrogen and protect hip/spine strength.'
         });
@@ -4848,12 +4954,20 @@
       if (suggestions.length === 0) {
         suggestions.push({
           type: 'info',
+          dateKey: '',
           title: 'Log a few sessions to unlock tips',
-          body: 'Clevera studies your step-up sets, difficulty ratings, and "Can\'t feel" flags to suggest +1 kg progressions or exercise swaps.'
+          body: 'Clevera studies your weight-and-rep patterns, set drop-offs, and effort ratings to suggest safe weight jumps or volume targets.'
         });
       }
-      const rank = { swap: 0, overload: 1, pyramid: 2, win: 3, info: 4 };
-      suggestions.sort((a, b) => (rank[a.type] ?? 9) - (rank[b.type] ?? 9));
+      const rank = { swap: 0, overload: 1, hold: 2, pyramid: 3, win: 4, info: 5 };
+      suggestions.sort((a, b) => {
+        const dCmp = String(b.dateKey || '').localeCompare(String(a.dateKey || ''));
+        if (dCmp !== 0) return dCmp;
+        const aSel = a.exId && a.exId === ui.progressExerciseId ? 0 : 1;
+        const bSel = b.exId && b.exId === ui.progressExerciseId ? 0 : 1;
+        if (aSel !== bSel) return aSel - bSel;
+        return (rank[a.type] ?? 9) - (rank[b.type] ?? 9);
+      });
       return suggestions.slice(0, 4);
     }
 
