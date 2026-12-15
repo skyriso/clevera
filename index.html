@@ -2481,6 +2481,10 @@
           autoAddWorkoutBurn: false,
           sessionRestSec: 90,
           restPresets: [60, 90, 120],
+          timerSound: 'chime',
+          timerVolume: 0.85,
+          timerPosition: 'top',
+          floatingTimer: false,
           theme: 'plum',
           fontSize: 'm',
           birthControl: { enabled: false, type: 'pill', pillPackDays: 28, pillPackStartDate: todayKey, patchChangeWeekday: today.getDay(), patchCycleMode: '3on1off', patchStartDate: todayKey, ringInsertDate: todayKey, ringCycleMode: '3on1off', shotLastDate: todayKey, shotIntervalDays: 84 }
@@ -2772,6 +2776,11 @@
       const rs = Number(parsed.user.sessionRestSec);
       parsed.user.sessionRestSec = (Number.isFinite(rs) && rs >= 10 && rs <= 600) ? Math.round(rs) : 90;
       if (!Array.isArray(parsed.user.restPresets) || !parsed.user.restPresets.length) parsed.user.restPresets = [60, 90, 120];
+      if (!['chime', 'pulse', 'marimba', 'harp', 'success', 'sonar'].includes(parsed.user.timerSound)) parsed.user.timerSound = 'chime';
+      const tv = Number(parsed.user.timerVolume);
+      parsed.user.timerVolume = (Number.isFinite(tv) && tv >= 0.1 && tv <= 1) ? Number(tv.toFixed(2)) : 0.85;
+      if (!['top', 'below_log', 'both'].includes(parsed.user.timerPosition)) parsed.user.timerPosition = 'top';
+      parsed.user.floatingTimer = Boolean(parsed.user.floatingTimer);
       if (!parsed.user.theme) parsed.user.theme = 'plum';
       const fsLegacy = { small: 's', medium: 'm', large: 'l' };
       if (fsLegacy[parsed.user.fontSize]) parsed.user.fontSize = fsLegacy[parsed.user.fontSize];
@@ -2815,6 +2824,10 @@
           autoAddWorkoutBurn: false,
           sessionRestSec: 90,
           restPresets: [60, 90, 120],
+          timerSound: 'chime',
+          timerVolume: 0.85,
+          timerPosition: 'top',
+          floatingTimer: false,
           theme: 'plum',
           fontSize: 'm',
           birthControl: defBC
@@ -3411,6 +3424,7 @@
       timerRemaining: 0,
       timerTotal: 90,
       timerRunning: false,
+      timerEndAt: 0,
       timerInterval: null,
       toast: ''
     };
@@ -3440,71 +3454,206 @@
       }, 2400);
     }
 
-    function playRestChime() {
+    const TIMER_SOUNDS = [
+      { id: 'chime',   label: 'Chime',   decay: 4.2, harm: 0.22, notes: [{ freq: 587.33, start: 0, dur: 0.24 }, { freq: 880, start: 0.14, dur: 0.36 }] },
+      { id: 'pulse',   label: 'Pulse',   decay: 4.5, harm: 0.20, notes: [{ freq: 784, start: 0, dur: 0.11 }, { freq: 784, start: 0.15, dur: 0.11 }, { freq: 1046.5, start: 0.30, dur: 0.24 }] },
+      { id: 'marimba', label: 'Marimba', decay: 6.2, harm: 0.08, notes: [{ freq: 523.25, start: 0, dur: 0.18 }, { freq: 659.25, start: 0.11, dur: 0.18 }, { freq: 783.99, start: 0.22, dur: 0.28 }] },
+      { id: 'harp',    label: 'Harp',    decay: 4.8, harm: 0.16, notes: [{ freq: 523.25, start: 0, dur: 0.22 }, { freq: 659.25, start: 0.07, dur: 0.22 }, { freq: 783.99, start: 0.14, dur: 0.24 }, { freq: 1046.5, start: 0.21, dur: 0.38 }] },
+      { id: 'success', label: 'Bright',  decay: 4.6, harm: 0.18, notes: [{ freq: 783.99, start: 0, dur: 0.14 }, { freq: 987.77, start: 0.10, dur: 0.14 }, { freq: 1174.66, start: 0.20, dur: 0.14 }, { freq: 1567.98, start: 0.30, dur: 0.32 }] },
+      { id: 'sonar',   label: 'Sonar',   decay: 3.8, harm: 0.06, notes: [{ freq: 880, start: 0, dur: 0.26 }, { freq: 659.25, start: 0.18, dur: 0.36 }] }
+    ];
+
+    const _timerWavCache = {};
+    let _timerAudioEl = null;
+    let _timerAudioUnlocked = false;
+
+    function buildTimerWavDataUri(soundId) {
+      if (_timerWavCache[soundId]) return _timerWavCache[soundId];
+      const preset = TIMER_SOUNDS.find(s => s.id === soundId) || TIMER_SOUNDS[0];
+      const sampleRate = 22050;
+      const totalDur = Math.max(0.45, ...preset.notes.map(n => n.start + n.dur)) + 0.04;
+      const numSamples = Math.floor(sampleRate * totalDur);
+      const buffer = new ArrayBuffer(44 + numSamples * 2);
+      const view = new DataView(buffer);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + numSamples * 2, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // PCM
+      view.setUint16(22, 1, true); // Mono
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, 'data');
+      view.setUint32(40, numSamples * 2, true);
+
+      const decayRate = preset.decay || 4.2;
+      const harmAmt = preset.harm != null ? preset.harm : 0.22;
+      const fundAmt = 1 - harmAmt;
+
+      for (let i = 0; i < numSamples; i++) {
+        const t = i / sampleRate;
+        let sample = 0;
+        for (const n of preset.notes) {
+          if (t >= n.start && t <= n.start + n.dur) {
+            const nt = t - n.start;
+            const attack = Math.min(1, nt / 0.012);
+            const decay = Math.exp(-decayRate * (nt / n.dur));
+            const wave = Math.sin(2 * Math.PI * n.freq * nt) * fundAmt + Math.sin(4 * Math.PI * n.freq * nt) * harmAmt;
+            sample += wave * attack * decay * 0.85;
+          }
+        }
+        const clamped = Math.max(-1, Math.min(1, sample));
+        view.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
+      }
+
+      const bytes = new Uint8Array(buffer);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 4096) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 4096));
+      }
+      const uri = 'data:audio/wav;base64,' + (typeof btoa === 'function' ? btoa(bin) : '');
+      _timerWavCache[soundId] = uri;
+      return uri;
+    }
+
+    function getTimerAudioEl() {
+      if (typeof document === 'undefined') return null;
+      if (!_timerAudioEl) {
+        _timerAudioEl = document.createElement('audio');
+        _timerAudioEl.id = 'clevera-timer-audio';
+        _timerAudioEl.setAttribute('playsinline', '');
+        _timerAudioEl.preload = 'auto';
+      }
+      return _timerAudioEl;
+    }
+
+    function unlockTimerAudio() {
+      if (_timerAudioUnlocked) return;
+      _timerAudioUnlocked = true;
+      try {
+        // Silent 40ms WAV prime on user tap so iOS Safari allows later media-channel playback
+        const el = getTimerAudioEl();
+        if (el) {
+          el.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+          el.volume = 0.01;
+          const p = el.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } catch (e) {}
+    }
+
+    function playRestChime(soundOverride = null, volOverride = null) {
+      const soundId = soundOverride || (state.user && state.user.timerSound) || 'chime';
+      const rawVol = volOverride != null ? volOverride : ((state.user && state.user.timerVolume != null) ? state.user.timerVolume : 0.85);
+      const vol = Math.max(0.1, Math.min(1, Number(rawVol) || 0.85));
+
+      try {
+        if (typeof navigator !== 'undefined' && navigator.audioSession && 'type' in navigator.audioSession) {
+          // Route via media playback channel on iOS 16.4+ so silent switch does not mute timer
+          try { navigator.audioSession.type = 'playback'; } catch (e) {}
+        }
+        const el = getTimerAudioEl();
+        if (el && typeof btoa === 'function') {
+          el.pause();
+          el.src = buildTimerWavDataUri(soundId);
+          el.volume = vol;
+          el.currentTime = 0;
+          const p = el.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => playRestChimeWebAudioFallback(soundId, vol));
+          }
+          return;
+        }
+      } catch (e) {}
+      playRestChimeWebAudioFallback(soundId, vol);
+    }
+
+    function playRestChimeWebAudioFallback(soundId, vol) {
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
+        const preset = TIMER_SOUNDS.find(s => s.id === soundId) || TIMER_SOUNDS[0];
         const ctx = new AudioCtx();
         const now = ctx.currentTime;
-        [523.25, 659.25].forEach((freq, idx) => {
+        preset.notes.forEach(n => {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now + idx * 0.16);
-          gain.gain.setValueAtTime(0.001, now + idx * 0.16);
-          gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.16 + 0.03);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.16 + 0.35);
+          osc.frequency.setValueAtTime(n.freq, now + n.start);
+          gain.gain.setValueAtTime(0.001, now + n.start);
+          gain.gain.exponentialRampToValueAtTime(Math.max(0.05, vol * 0.45), now + n.start + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
           osc.connect(gain);
           gain.connect(ctx.destination);
-          osc.start(now + idx * 0.16);
-          osc.stop(now + idx * 0.16 + 0.36);
+          osc.start(now + n.start);
+          osc.stop(now + n.start + n.dur + 0.02);
         });
       } catch (e) {}
     }
 
+    function ensureTimerTickInterval() {
+      if (ui.timerInterval) return;
+      ui.timerInterval = setInterval(syncRestTimerClock, 250);
+    }
+
+    function syncRestTimerClock() {
+      if (!ui.timerRunning || !ui.timerEndAt) return;
+      const rem = Math.max(0, Math.ceil((ui.timerEndAt - Date.now()) / 1000));
+      if (rem <= 0) {
+        ui.timerRemaining = 0;
+        ui.timerEndAt = 0;
+        ui.timerRunning = false;
+        clearInterval(ui.timerInterval);
+        ui.timerInterval = null;
+        playRestChime();
+        showToast('Rest complete — ready for next set');
+      } else if (rem !== ui.timerRemaining) {
+        ui.timerRemaining = rem;
+        updateTimerDOMOnly();
+      }
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !globalThis._cleveraTimerVisHooked) {
+      globalThis._cleveraTimerVisHooked = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && ui.timerRunning) syncRestTimerClock();
+      });
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('focus', () => { if (ui.timerRunning) syncRestTimerClock(); });
+        window.addEventListener('pageshow', () => { if (ui.timerRunning) syncRestTimerClock(); });
+      }
+    }
+
     function startRestTimer(seconds) {
       clearInterval(ui.timerInterval);
-      ui.timerTotal = seconds;
-      ui.timerRemaining = seconds;
+      ui.timerInterval = null;
+      unlockTimerAudio();
+      ui.timerTotal = Math.max(1, Math.round(seconds));
+      ui.timerRemaining = ui.timerTotal;
+      ui.timerEndAt = Date.now() + ui.timerTotal * 1000;
       ui.timerRunning = true;
       render();
-      ui.timerInterval = setInterval(() => {
-        if (!ui.timerRunning) return;
-        ui.timerRemaining -= 1;
-        if (ui.timerRemaining <= 0) {
-          ui.timerRemaining = 0;
-          ui.timerRunning = false;
-          clearInterval(ui.timerInterval);
-          ui.timerInterval = null;
-          playRestChime();
-          showToast('Rest complete — ready for next set');
-        } else {
-          updateTimerDOMOnly();
-        }
-      }, 1000);
+      ensureTimerTickInterval();
     }
 
     function toggleRestTimer() {
+      unlockTimerAudio();
       if (ui.timerRemaining <= 0) {
         startRestTimer(ui.gymRestSec);
         return;
       }
       ui.timerRunning = !ui.timerRunning;
-      if (ui.timerRunning && !ui.timerInterval) {
-        ui.timerInterval = setInterval(() => {
-          if (!ui.timerRunning) return;
-          ui.timerRemaining -= 1;
-          if (ui.timerRemaining <= 0) {
-            ui.timerRemaining = 0;
-            ui.timerRunning = false;
-            clearInterval(ui.timerInterval);
-            ui.timerInterval = null;
-            playRestChime();
-            showToast('Rest complete — ready for next set');
-          } else {
-            updateTimerDOMOnly();
-          }
-        }, 1000);
+      if (ui.timerRunning) {
+        ui.timerEndAt = Date.now() + ui.timerRemaining * 1000;
+        ensureTimerTickInterval();
+      } else {
+        clearInterval(ui.timerInterval);
+        ui.timerInterval = null;
+        ui.timerEndAt = 0;
       }
       render();
     }
@@ -3514,12 +3663,17 @@
       ui.timerInterval = null;
       ui.timerRunning = false;
       ui.timerRemaining = 0;
+      ui.timerEndAt = 0;
       render();
     }
 
     function adjustTimer(delta) {
       ui.timerRemaining = Math.max(0, ui.timerRemaining + delta);
       ui.timerTotal = Math.max(ui.timerTotal, ui.timerRemaining);
+      if (ui.timerRunning) {
+        ui.timerEndAt = Date.now() + ui.timerRemaining * 1000;
+        if (ui.timerRemaining <= 0) syncRestTimerClock();
+      }
       render();
     }
 
@@ -3530,13 +3684,10 @@
     }
 
     function updateTimerDOMOnly() {
-      const el = document.getElementById('rest-timer-digits');
-      const bar = document.getElementById('rest-timer-bar');
-      if (el) el.textContent = formatTimeSec(ui.timerRemaining);
-      if (bar) {
-        const pct = ui.timerTotal > 0 ? (ui.timerRemaining / ui.timerTotal) * 100 : 0;
-        bar.style.width = `${pct}%`;
-      }
+      const txt = formatTimeSec(ui.timerRemaining);
+      const pct = ui.timerTotal > 0 ? (ui.timerRemaining / ui.timerTotal) * 100 : 0;
+      document.querySelectorAll('[data-timer-digits]').forEach(el => { el.textContent = txt; });
+      document.querySelectorAll('[data-timer-bar]').forEach(bar => { bar.style.width = `${pct}%`; });
     }
 
     // =========================================================================
@@ -5169,34 +5320,84 @@
       if (bc.type === 'patch') {
         const targetDow = Number(bc.patchChangeWeekday != null ? bc.patchChangeWeekday : 0);
         const targetDayName = weekdays[targetDow];
-        const daysUntilChange = (targetDow - dow + 7) % 7;
-        const isChangeDay = daysUntilChange === 0;
+        const daysUntilWeekday = (targetDow - dow + 7) % 7;
 
-        let weekLabel = 'Active Patch';
-        let weekIdx = 0;
-        let isHormoneFreeWeek = false;
-        if (bc.patchCycleMode !== 'continuous' && bc.patchStartDate) {
-          const diffDays = diffCalendarDays(dateKey, bc.patchStartDate);
-          weekIdx = ((Math.floor(diffDays / 7) % 4) + 4) % 4; // 0,1,2 = Patch Wk 1-3, 3 = Patch-Free Wk 4
-          if (weekIdx === 3) {
-            isHormoneFreeWeek = true;
-            weekLabel = isChangeDay ? 'Apply Week 1 Patch' : 'Patch-Free Week';
-          } else {
-            weekLabel = `Patch Week ${weekIdx + 1}/3`;
-          }
+        if (bc.patchCycleMode === 'continuous') {
+          const isChangeDay = daysUntilWeekday === 0;
+          const badgeText = isChangeDay
+            ? (checked ? 'Patch changed ✓' : 'Change patch today')
+            : `Change in ${daysUntilWeekday}d (${targetDayName})`;
+          return {
+            enabled: true,
+            type: 'patch',
+            checked,
+            isChangeDay,
+            isTakeOffDay: false,
+            isHormoneFreeWeek: false,
+            isContinuous: true,
+            weekIdx: 0,
+            targetDayName,
+            daysUntilChange: daysUntilWeekday,
+            weekLabel: 'Active Patch · Continuous',
+            badgeText,
+            subtitle: `Continuous · Every ${targetDayName}`,
+            actionLabel: checked ? '✓ Checked' : (isChangeDay ? '✓ Patch Changed' : 'Check In')
+          };
         }
 
+        const anchorDate = bc.patchStartDate || dateKey;
+        const diffDays = diffCalendarDays(dateKey, anchorDate);
+        const cycleDay = ((diffDays % 28) + 28) % 28; // 0..27 across 28-day cycle
+        const weekIdx = Math.floor(cycleDay / 7); // 0,1,2 = Patch Wk 1-3, 3 = Patch-Free Wk 4
+        const anchorDow = parseDateKey(anchorDate).getDay();
+        const changeDayName = weekdays[anchorDow];
+
+        let weekLabel = '';
         let badgeText = '';
         let subtitle = '';
-        if (isChangeDay) {
-          badgeText = checked ? 'Patch changed ✓' : (isHormoneFreeWeek ? 'Start new patch today' : 'Change patch today');
-          subtitle = `${weekLabel} · Every ${targetDayName}`;
-        } else if (isHormoneFreeWeek) {
-          badgeText = `Patch-free · New in ${daysUntilChange}d`;
-          subtitle = `Hormone-free week · Apply new patch ${targetDayName}`;
+        let actionLabel = checked ? '✓ Checked' : 'Check In';
+        let isChangeDay = false;
+        let isTakeOffDay = false;
+        let isHormoneFreeWeek = false;
+        let daysUntilChange = 7 - (cycleDay % 7);
+        if (daysUntilChange === 7) daysUntilChange = 0;
+
+        if (cycleDay === 0) {
+          isChangeDay = true;
+          weekLabel = 'Patch Week 1/3 · Apply';
+          badgeText = checked ? 'Week 1 patch on ✓' : 'Apply new patch today';
+          subtitle = `Start 3-week cycle · Change every ${changeDayName}`;
+          actionLabel = checked ? '✓ Patch Applied' : '✓ Patch Applied';
+        } else if (cycleDay === 7 || cycleDay === 14) {
+          isChangeDay = true;
+          weekLabel = `Patch Week ${weekIdx + 1}/3`;
+          badgeText = checked ? 'Patch changed ✓' : `Change patch today (Wk ${weekIdx + 1}/3)`;
+          subtitle = `${weekIdx === 1 ? 'Replace Week 1 with Week 2 patch' : 'Replace Week 2 with Week 3 patch'} · Every ${changeDayName}`;
+          actionLabel = checked ? '✓ Patch Changed' : '✓ Patch Changed';
+        } else if (cycleDay === 21) {
+          isTakeOffDay = true;
+          isHormoneFreeWeek = true;
+          weekLabel = 'Week 4 · Take Off Patch';
+          badgeText = checked ? 'Patch taken off ✓' : 'Take off patch today (1 wk off)';
+          subtitle = `Start 1-week patch-free break · New patch next ${changeDayName}`;
+          actionLabel = checked ? '✓ Patch Taken Off' : '✓ Patch Taken Off';
+        } else if (cycleDay > 21) {
+          isHormoneFreeWeek = true;
+          const offDayNum = cycleDay - 20; // 2..7
+          const daysToNewPatch = 28 - cycleDay;
+          daysUntilChange = daysToNewPatch;
+          weekLabel = '1 Week Off (Patch-Free)';
+          badgeText = `1 week off · Day ${offDayNum}/7`;
+          subtitle = `No patch this week · Apply new patch in ${daysToNewPatch}d (${changeDayName})`;
+          actionLabel = checked ? '✓ Patch-Free' : 'Patch-Free ✓';
         } else {
-          badgeText = `Change in ${daysUntilChange}d (${targetDayName})`;
-          subtitle = `${weekLabel} · ${bc.patchCycleMode === 'continuous' ? 'Continuous' : '3 wks on / 1 wk off'}`;
+          weekLabel = `Patch Week ${weekIdx + 1}/3`;
+          const daysLeft = 7 - (cycleDay % 7);
+          daysUntilChange = daysLeft;
+          badgeText = weekIdx === 2
+            ? `Take off in ${daysLeft}d (${changeDayName})`
+            : `Change in ${daysLeft}d (${changeDayName})`;
+          subtitle = `${weekLabel} · 3 wks on / 1 wk off`;
         }
 
         return {
@@ -5204,15 +5405,17 @@
           type: 'patch',
           checked,
           isChangeDay,
+          isTakeOffDay,
           isHormoneFreeWeek,
-          isContinuous: bc.patchCycleMode === 'continuous',
+          isContinuous: false,
+          cycleDay,
           weekIdx,
-          targetDayName,
+          targetDayName: changeDayName,
           daysUntilChange,
           weekLabel,
           badgeText,
           subtitle,
-          actionLabel: checked ? '✓ Checked' : (isChangeDay ? '✓ Patch Changed' : 'Check In')
+          actionLabel
         };
       }
 
@@ -6827,6 +7030,44 @@
       const effectiveRest = ex.restOverride || ui.gymRestSec;
 
       const restPresets = (state.user && state.user.restPresets && state.user.restPresets.length) ? state.user.restPresets : [60, 90, 120];
+      const timerPos = (state.user && state.user.timerPosition) || 'top';
+      const restTimerHtml = `
+            <!-- Compact Rest Timer Strip -->
+            <section class="surface-card p-3.5">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <div class="flex items-baseline gap-2 min-w-0">
+                  <div data-timer-digits class="text-2xl font-semibold tabular-nums text-[#FDF5F4] tracking-tight">
+                    ${formatTimeSec(ui.timerRemaining > 0 ? ui.timerRemaining : effectiveRest)}
+                  </div>
+                  <span class="text-xs text-[#C9A3A9] truncate">${ex.restOverride ? 'exercise rest' : 'session rest'}</span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" data-timer-toggle class="btn-primary px-3 py-1.5 text-xs">${ui.timerRunning ? 'Pause' : (ui.timerRemaining > 0 ? 'Resume' : 'Start')}</button>
+                  ${ui.timerRemaining > 0 ? `<button type="button" data-timer-plus15 class="btn-secondary px-2 py-1.5 text-xs">+15s</button><button type="button" data-timer-stop class="btn-secondary px-2 py-1.5 text-xs">Reset</button>` : ''}
+                </div>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-[rgba(31,2,8,0.6)] overflow-hidden mb-2.5">
+                <div data-timer-bar class="h-full rounded-full transition-all" style="width:${ui.timerTotal > 0 && ui.timerRemaining > 0 ? (ui.timerRemaining / ui.timerTotal) * 100 : 0}%; background:#F0B6B8;"></div>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  ${restPresets.map(sec => `
+                    <button type="button" data-rest-sec="${sec}" class="pill px-2.5 py-1 text-xs whitespace-nowrap ${effectiveRest === sec ? 'active' : ''}">${formatRestPresetLabel(sec)}</button>
+                  `).join('')}
+                  <button type="button" data-add-rest-preset class="pill w-7 h-7 flex items-center justify-center text-sm shrink-0" title="Customise rest times">+</button>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  ${timerPos !== 'both' ? `
+                    <button type="button" data-toggle-timer-pos class="text-[11px] text-[#F0B6B8] underline whitespace-nowrap" title="Move timer placement">${timerPos === 'below_log' ? '↑ Top' : '↓ Under Log'}</button>
+                  ` : ''}
+                  <label class="flex items-center gap-1 text-xs text-[#C9A3A9] cursor-pointer">
+                    <input id="chk-auto-rest" type="checkbox" ${ui.autoStartRest ? 'checked' : ''} class="accent-[#F0B6B8]" />
+                    Auto
+                  </label>
+                </div>
+              </div>
+            </section>
+      `;
       const splits = state.splits || DEFAULT_SPLITS;
       const filteredExercises = getFilteredExercises();
       const INITIAL_LIMIT = 6;
@@ -6851,36 +7092,7 @@
           </div>
 
           ${ui.gymSubTab === 'session' ? `
-            <!-- Compact Rest Timer Strip -->
-            <section class="surface-card p-3.5">
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <div class="flex items-baseline gap-2.5">
-                  <div id="rest-timer-digits" class="text-2xl font-semibold tabular-nums text-[#FDF5F4] tracking-tight">
-                    ${formatTimeSec(ui.timerRemaining > 0 ? ui.timerRemaining : effectiveRest)}
-                  </div>
-                  <span class="text-xs text-[#C9A3A9]">${ex.restOverride ? 'exercise rest' : 'session rest'}</span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <button id="btn-timer-toggle" class="btn-primary px-3 py-1.5 text-xs">${ui.timerRunning ? 'Pause' : (ui.timerRemaining > 0 ? 'Resume' : 'Start')}</button>
-                  ${ui.timerRemaining > 0 ? `<button id="btn-timer-plus15" class="btn-secondary px-2 py-1.5 text-xs">+15s</button><button id="btn-timer-stop" class="btn-secondary px-2 py-1.5 text-xs">Reset</button>` : ''}
-                </div>
-              </div>
-              <div class="w-full h-1.5 rounded-full bg-[rgba(31,2,8,0.6)] overflow-hidden mb-2.5">
-                <div id="rest-timer-bar" class="h-full rounded-full transition-all" style="width:${ui.timerTotal > 0 && ui.timerRemaining > 0 ? (ui.timerRemaining / ui.timerTotal) * 100 : 0}%; background:#F0B6B8;"></div>
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  ${restPresets.map(sec => `
-                    <button data-rest-sec="${sec}" class="pill px-2.5 py-1 text-xs whitespace-nowrap ${effectiveRest === sec ? 'active' : ''}">${formatRestPresetLabel(sec)}</button>
-                  `).join('')}
-                  <button id="btn-add-rest-preset" class="pill w-7 h-7 flex items-center justify-center text-sm shrink-0" title="Customise rest times">+</button>
-                </div>
-                <label class="flex items-center gap-1.5 text-xs text-[#C9A3A9] cursor-pointer shrink-0">
-                  <input id="chk-auto-rest" type="checkbox" ${ui.autoStartRest ? 'checked' : ''} class="accent-[#F0B6B8]" />
-                  Auto-start
-                </label>
-              </div>
-            </section>
+            ${(timerPos === 'top' || timerPos === 'both') ? restTimerHtml : ''}
 
             <!-- Routine Picker (Splits + Muscle Filter + 2-col Grid + Show More) + Active Logger -->
             <section class="surface-card p-4 space-y-3">
@@ -7029,7 +7241,7 @@
                       <button id="btn-gym-r-inc" class="btn-secondary w-8 h-8 shrink-0 flex items-center justify-center text-base">+</button>
                     </div>
                     <div class="grid grid-cols-4 gap-1 mt-2.5">
-                      ${[8, 12, 15, 20].map(r => `
+                      ${[6, 8, 10, 12].map(r => `
                         <button type="button" data-quick-reps="${r}" class="pill py-1.5 px-0 min-h-[30px] text-xs font-medium text-center tabular-nums ${ui.gymReps === r ? 'active' : ''}">${r}</button>
                       `).join('')}
                     </div>
@@ -7070,6 +7282,8 @@
                 </div>
               `}
             </section>
+
+            ${(timerPos === 'below_log' || timerPos === 'both') ? restTimerHtml : ''}
 
             <!-- Stacked & Uncluttered Today's Workout Summary -->
             <section class="surface-card p-4">
@@ -8986,6 +9200,47 @@
                       </div>
                     ` : ''}
                   </div>
+
+                  ${isGymEnabled() ? `
+                    <div class="surface-subtle px-3 py-2.5 space-y-2.5">
+                      <div class="flex items-center justify-between text-[11px]">
+                        <span class="font-medium text-[#FDF5F4]">Rest Timer & Audio</span>
+                        <button type="button" id="btn-test-timer-sound" class="text-[#F0B6B8] underline">Test sound</button>
+                      </div>
+                      <div>
+                        <label class="block text-[11px] text-[#C9A3A9] mb-1.5">Completion Sound</label>
+                        <div class="flex flex-wrap gap-1.5">
+                          ${TIMER_SOUNDS.map(ts => `
+                            <button type="button" data-set-timer-sound="${ts.id}" class="pill px-2.5 py-1 text-[11px] ${(state.user.timerSound || 'chime') === ts.id ? 'active' : ''}">${ts.label}</button>
+                          `).join('')}
+                        </div>
+                      </div>
+                      <div>
+                        <div class="flex items-center justify-between text-[11px] text-[#C9A3A9] mb-1">
+                          <span>Media Volume (no ringer needed)</span>
+                          <span id="set-timer-vol-label" class="tabular-nums font-medium text-[#FDF5F4]">${Math.round(((state.user.timerVolume != null ? state.user.timerVolume : 0.85)) * 100)}%</span>
+                        </div>
+                        <input id="set-timer-volume" type="range" min="15" max="100" step="5" value="${Math.round(((state.user.timerVolume != null ? state.user.timerVolume : 0.85)) * 100)}" class="w-full" />
+                      </div>
+                      <div>
+                        <label class="block text-[11px] text-[#C9A3A9] mb-1.5">Timer Placement in Workout</label>
+                        <div class="grid grid-cols-3 gap-1.5">
+                          ${[
+                            { id: 'top', label: 'Top' },
+                            { id: 'below_log', label: 'Under Log Set' },
+                            { id: 'both', label: 'Both' }
+                          ].map(pos => `
+                            <button type="button" data-set-timer-pos="${pos.id}" class="pill py-1.5 text-[11px] text-center ${(state.user.timerPosition || 'top') === pos.id ? 'active' : ''}">${pos.label}</button>
+                          `).join('')}
+                        </div>
+                      </div>
+                      <label class="flex items-center justify-between text-xs pt-0.5">
+                        <span class="text-[#DFC0C4]">Hovering mini-timer across all tabs</span>
+                        <input id="set-floating-timer" type="checkbox" ${state.user.floatingTimer ? 'checked' : ''} class="accent-[var(--accent)]" />
+                      </label>
+                    </div>
+                  ` : ''}
+
                   <button type="submit" class="btn-primary w-full py-3 text-sm">Save Changes</button>
                 </form>
 
@@ -9352,6 +9607,17 @@
           ${mainHtml}
         </main>
         ${renderBottomNav()}
+        ${(state.user.floatingTimer && (ui.timerRunning || ui.timerRemaining > 0)) ? `
+          <div id="floating-rest-pill" class="fixed bottom-[76px] right-4 z-40 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full shadow-lg border border-[rgba(240,182,184,0.35)]" style="background: var(--bg-modal); color: var(--text-main);">
+            <button type="button" id="btn-mini-timer-goto" class="text-xs font-semibold tabular-nums flex items-center gap-1 pr-1" title="Jump to Workout timer">
+              <span class="w-1.5 h-1.5 rounded-full ${ui.timerRunning ? 'bg-[#9BD1AE] animate-pulse' : 'bg-[#F0B6B8]'}"></span>
+              <span>Rest</span>
+              <span data-timer-digits>${formatTimeSec(ui.timerRemaining)}</span>
+            </button>
+            <button type="button" data-timer-toggle class="pill px-2 py-0.5 text-[11px]">${ui.timerRunning ? 'Pause' : 'Resume'}</button>
+            <button type="button" data-timer-stop class="text-xs text-[#C9A3A9] px-1" aria-label="Stop timer">×</button>
+          </div>
+        ` : ''}
         ${renderModal()}
         ${ui.toast ? `
           <div class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-medium shadow-lg fade-in pointer-events-none whitespace-nowrap" style="background:#F6DDD9; color:#2C030B;">
@@ -9911,12 +10177,28 @@
       const toggleDiff = document.getElementById('btn-toggle-diff');
       if (toggleDiff) toggleDiff.onclick = () => { ui.showDifficulty = !ui.showDifficulty; render(); };
 
-      const timerToggle = document.getElementById('btn-timer-toggle');
-      if (timerToggle) timerToggle.onclick = toggleRestTimer;
-      const timerPlus = document.getElementById('btn-timer-plus15');
-      if (timerPlus) timerPlus.onclick = () => adjustTimer(15);
-      const timerStop = document.getElementById('btn-timer-stop');
-      if (timerStop) timerStop.onclick = stopRestTimer;
+      document.querySelectorAll('[data-timer-toggle]').forEach(btn => { btn.onclick = toggleRestTimer; });
+      document.querySelectorAll('[data-timer-plus15]').forEach(btn => { btn.onclick = () => adjustTimer(15); });
+      document.querySelectorAll('[data-timer-stop]').forEach(btn => { btn.onclick = stopRestTimer; });
+      document.querySelectorAll('[data-toggle-timer-pos]').forEach(btn => {
+        btn.onclick = () => {
+          const cur = state.user.timerPosition || 'top';
+          state.user.timerPosition = cur === 'below_log' ? 'top' : 'below_log';
+          saveState();
+          showToast(state.user.timerPosition === 'below_log' ? 'Timer moved under Log Set' : 'Timer moved to top');
+          render();
+        };
+      });
+      const miniGoto = document.getElementById('btn-mini-timer-goto');
+      if (miniGoto) {
+        miniGoto.onclick = () => {
+          if (isGymEnabled()) {
+            ui.activeTab = 'gym';
+            ui.gymSubTab = 'session';
+            render();
+          }
+        };
+      }
 
       document.querySelectorAll('[data-rest-sec]').forEach(btn => {
         btn.onclick = () => {
@@ -9926,12 +10208,13 @@
           const ex = state.exercises.find(e => e.id === ui.selectedExerciseId);
           if (ex && ex.restOverride && ex.restOverride !== sec) ex.restOverride = sec;
           saveState();
-          if (!ui.timerRunning) ui.timerRemaining = 0;
+          if (!ui.timerRunning) { ui.timerRemaining = 0; ui.timerEndAt = 0; }
           render();
         };
       });
-      const addRestBtn = document.getElementById('btn-add-rest-preset');
-      if (addRestBtn) addRestBtn.onclick = () => { ui.modal = 'addRestPreset'; render(); };
+      document.querySelectorAll('[data-add-rest-preset]').forEach(btn => {
+        btn.onclick = () => { ui.modal = 'addRestPreset'; render(); };
+      });
 
       document.querySelectorAll('[data-del-rest-preset]').forEach(btn => {
         btn.onclick = () => {
@@ -11044,8 +11327,56 @@
               state.user.cycleViewMode = 'auto';
             }
           }
+          const setTimerVolInp = document.getElementById('set-timer-volume');
+          if (setTimerVolInp) {
+            const tv = Number(setTimerVolInp.value);
+            if (Number.isFinite(tv)) state.user.timerVolume = Math.max(0.1, Math.min(1, Number((tv / 100).toFixed(2))));
+          }
+          const setFloatTimerChk = document.getElementById('set-floating-timer');
+          if (setFloatTimerChk) state.user.floatingTimer = setFloatTimerChk.checked;
           if (!getEnabledTabs().includes(ui.activeTab)) ui.activeTab = 'today';
           ui.modal = null; saveState(); showToast('Settings saved'); render();
+        };
+      }
+      document.querySelectorAll('[data-set-timer-sound]').forEach(btn => {
+        btn.onclick = () => {
+          state.user.timerSound = btn.dataset.setTimerSound;
+          saveState();
+          unlockTimerAudio();
+          playRestChime(state.user.timerSound, state.user.timerVolume);
+          render();
+        };
+      });
+      const testTimerBtn = document.getElementById('btn-test-timer-sound');
+      if (testTimerBtn) {
+        testTimerBtn.onclick = () => {
+          unlockTimerAudio();
+          playRestChime(state.user.timerSound || 'chime', state.user.timerVolume != null ? state.user.timerVolume : 0.85);
+        };
+      }
+      const setTimerVolLive = document.getElementById('set-timer-volume');
+      if (setTimerVolLive) {
+        setTimerVolLive.oninput = () => {
+          const v = Math.max(10, Math.min(100, Number(setTimerVolLive.value) || 85));
+          state.user.timerVolume = Number((v / 100).toFixed(2));
+          const lbl = document.getElementById('set-timer-vol-label');
+          if (lbl) lbl.textContent = `${v}%`;
+        };
+        setTimerVolLive.onchange = () => { saveState(); };
+      }
+      document.querySelectorAll('[data-set-timer-pos]').forEach(btn => {
+        btn.onclick = () => {
+          state.user.timerPosition = btn.dataset.setTimerPos;
+          saveState();
+          render();
+        };
+      });
+      const setFloatTimerLive = document.getElementById('set-floating-timer');
+      if (setFloatTimerLive) {
+        setFloatTimerLive.onchange = () => {
+          state.user.floatingTimer = setFloatTimerLive.checked;
+          saveState();
+          render();
         };
       }
       const setDietLiveChk = document.getElementById('set-show-diet');
@@ -11202,7 +11533,15 @@
       }
       document.querySelectorAll('[data-bc-dow]').forEach(btn => {
         btn.onclick = () => {
-          state.user.birthControl.patchChangeWeekday = Number(btn.dataset.bcDow);
+          const nextDow = Number(btn.dataset.bcDow);
+          const bcCfg = state.user.birthControl || (state.user.birthControl = defaultBirthControlConfig());
+          bcCfg.patchChangeWeekday = nextDow;
+          if (bcCfg.patchStartDate && isValidDateKey(bcCfg.patchStartDate)) {
+            const curDow = parseDateKey(bcCfg.patchStartDate).getDay();
+            let delta = (nextDow - curDow + 7) % 7;
+            if (delta > 3) delta -= 7;
+            bcCfg.patchStartDate = shiftDateKey(bcCfg.patchStartDate, delta);
+          }
           saveState();
           render();
         };
